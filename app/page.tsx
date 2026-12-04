@@ -1,9 +1,10 @@
 import { demoMode } from "@/lib/fal";
-import { runpodReady } from "@/lib/runpod";
+import { runpodReady, smoothReady } from "@/lib/runpod";
+import { publicLoras } from "@/lib/loras";
 import Studio from "./Studio";
 
 export const dynamic = "force-dynamic";
 
 export default function Page() {
-  return <Studio demo={demoMode()} nsfwReady={runpodReady()} />;
+  return <Studio demo={demoMode()} nsfwReady={runpodReady()} loras={runpodReady() ? publicLoras() : []} smoothReady={smoothReady()} />;
 }

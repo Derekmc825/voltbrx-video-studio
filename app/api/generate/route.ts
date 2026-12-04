@@ -2,10 +2,11 @@ import { getModel, lengthOf, type Aspect, type Resolution } from "@/lib/models";
 import { NEGATIVE_PROMPT } from "@/lib/presets";
 import { demoMode, falFetch, QUEUE } from "@/lib/fal";
 import { runpodFetch, runpodReady, wanAioWorkflow } from "@/lib/runpod";
+import { resolveLoras, withTriggers } from "@/lib/loras";
 
 export const runtime = "nodejs";
 
-type Body = { backend?: "fal" | "runpod"; imageData?: string; imageUrl: string; prompt: string; model: string; resolution: Resolution; aspect: Aspect; seconds?: number; sound?: boolean; seed?: number };
+type Body = { backend?: "fal" | "runpod"; imageData?: string; imageUrl: string; prompt: string; model: string; resolution: Resolution; aspect: Aspect; seconds?: number; sound?: boolean; seed?: number; loras?: unknown; smooth?: boolean };
 
 // Starts one video job on fal's queue and returns at once; the browser polls /api/status.
 // (Videos take 1–5 minutes, longer than a Vercel function should wait.)
@@ -68,7 +69,9 @@ async function runpodJob(b: Body) {
   const seed = typeof b.seed === "number" ? b.seed : Math.floor(Math.random() * 2 ** 31);
   const image = b.imageData && /^data:image\/(jpeg|png|webp);base64,/.test(b.imageData) ? b.imageData : undefined;
   if (image && image.length > 7_000_000) return Response.json({ error: "Photo too large" }, { status: 413 });
-  const input = wanAioWorkflow({ prompt: b.prompt.slice(0, 2000), negative: NEGATIVE_PROMPT, seed, resolution, aspect: b.aspect, seconds, image });
+  const loras = resolveLoras(b.loras, "video");
+  const prompt = withTriggers(b.prompt.slice(0, 2000), loras);
+  const input = wanAioWorkflow({ prompt, negative: NEGATIVE_PROMPT, seed, resolution, aspect: b.aspect, seconds, image, loras, smooth: !!b.smooth });
 
   if (!runpodReady()) return Response.json({ demo: true, requestId: `demo-${Date.now()}`, seed });
   const r = await runpodFetch("/run", { method: "POST", body: JSON.stringify({ input }) });
@@ -77,6 +80,6 @@ async function runpodJob(b: Body) {
     return Response.json({ error: "RunPod rejected the job", detail: r.body }, { status: 502 });
   }
   const id = (r.body as { id: string }).id;
-  console.log(`[generate] runpod queued ${id} photo=${!!image}`);
+  console.log(`[generate] runpod queued ${id} photo=${!!image} loras=${loras.length} smooth=${!!b.smooth}`);
   return Response.json({ requestId: id, seed });
 }

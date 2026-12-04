@@ -1,0 +1,13 @@
+{
+  "loras": [
+    {
+      "id": "example-style",
+      "name": "Example style",
+      "file": "example-style-wan22.safetensors",
+      "trigger": "example trigger words",
+      "strength": 0.8,
+      "for": "both",
+      "note": "Copy this file to loras.local.json and list the LoRAs you put in /models/loras on the volume."
+    }
+  ]
+}

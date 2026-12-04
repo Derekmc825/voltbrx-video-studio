@@ -73,3 +73,14 @@ never minors or anyone who looks underage, and no real, identifiable people with
   with the strength slider. Cost = GPU seconds (first image after a pause includes model loading, ~70 s).
 - **Animate this** on any image loads it as the start image in Video mode.
 - Known issue: a worker's ComfyUI crashed once mid-job; jobs then fail fast until RunPod retires the worker (~3 min idle).
+
+## NSFW extras: LoRAs and smooth motion
+
+**LoRAs** (style / subject add-ons for Wan 2.2):
+1. Put the `.safetensors` files in `/models/loras` on the RunPod network volume.
+   With the Rapid AIO checkpoint, use a LoRA's *low-noise* (or single) Wan 2.2 file.
+2. Copy `loras.example.json` to `loras.local.json` (gitignored) and list each file with a name, optional trigger words and default strength.
+3. They appear under **LoRAs** in NSFW mode (up to 3 at once, strength 0–1.5). Trigger words are added to the prompt.
+
+**Smooth motion** (RIFE, 16 → 32 fps): needs the custom worker image in `worker/Dockerfile` on the endpoint.
+Once the endpoint runs it, set `COMFY_RIFE=1` in `.env.local` and a "Smooth motion" checkbox appears.

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MODELS, RUNPOD_MODEL, getModel, lengthOf, type Aspect, type Resolution } from "@/lib/models";
 import { PRESETS, buildPrompt } from "@/lib/presets";
 import { IMAGE_MODELS, RUNPOD_IMAGE_MODEL, getImageModel } from "@/lib/imageModels";
+import type { PublicLora } from "@/lib/loras";
 
 type JobState = "uploading" | "queued" | "running" | "done" | "failed";
 type Job = {
@@ -24,7 +25,10 @@ type Job = {
   media?: "video" | "image";
   images?: string[]; // image jobs: one URL / data URL per image
   count?: number;
-  strength?: number; // inline clip not kept after reload (too big for browser storage)
+  strength?: number;
+  loras?: { id: string; strength: number }[]; // NSFW: LoRAs used (ids + strengths)
+  loraNames?: string[];
+  smooth?: boolean; // NSFW clip: RIFE 32 fps
   thumb: string; // small data URL of the product photo
   imageUrl: string; // fal storage URL (empty in demo mode)
   requestId?: string;
@@ -41,6 +45,8 @@ type Job = {
 const STORE = "vbx-video-jobs-v1";
 const MODE = "vbx-video-nsfw";
 const MEDIA = "vbx-media";
+const LORAS = "vbx-loras";
+const SMOOTH = "vbx-smooth";
 
 // Shrink the photo in the browser (max 1600 px, JPEG) so uploads stay under Vercel's request limit.
 // With a format picked, pad the photo (never crop) to that shape, so the whole shirt stays in frame and
@@ -64,7 +70,9 @@ async function resize(file: File, max: number, quality = 0.9, aspect: Aspect = "
 const toDataUrl = (b: Blob) =>
   new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsDataURL(b); });
 
-export default function Studio({ demo: falDemo, nsfwReady }: { demo: boolean; nsfwReady: boolean }) {
+export default function Studio({ demo: falDemo, nsfwReady, loras = [], smoothReady = false }: { demo: boolean; nsfwReady: boolean; loras?: PublicLora[]; smoothReady?: boolean }) {
+  const [loraOn, setLoraOn] = useState<Record<string, number>>({}); // id -> strength, for the LoRAs switched on
+  const [smooth, setSmooth] = useState(true);
   const [nsfw, setNsfw] = useState(false);
   const [media, setMediaState] = useState<"video" | "image">("video");
   const [imgModelId, setImgModelId] = useState(IMAGE_MODELS[1].id);
@@ -91,9 +99,20 @@ export default function Studio({ demo: falDemo, nsfwReady }: { demo: boolean; ns
   const backend = nsfw ? "runpod" : "fal";
   const demo = nsfw ? !nsfwReady : falDemo;
   const model = nsfw ? RUNPOD_MODEL : getModel(modelId) ?? MODELS[0];
+  useEffect(() => {
+    try { setLoraOn(JSON.parse(localStorage.getItem(LORAS) || "{}")); } catch {}
+    setSmooth(localStorage.getItem(SMOOTH) !== "0");
+  }, []);
+  const saveLoras = (next: Record<string, number>) => { setLoraOn(next); localStorage.setItem(LORAS, JSON.stringify(next)); };
   useEffect(() => { setNsfw(localStorage.getItem(MODE) === "1"); setMediaState(localStorage.getItem(MEDIA) === "image" ? "image" : "video"); }, []);
   const imgModel = nsfw ? RUNPOD_IMAGE_MODEL : getImageModel(imgModelId) ?? IMAGE_MODELS[0];
   const isImage = media === "image";
+  // LoRAs offered for this mode, and the ones switched on (max 3).
+  const lorasHere = loras.filter((l) => !l.for || l.for === "both" || l.for === media);
+  const lorasPicked = nsfw ? lorasHere.filter((l) => l.id in loraOn).slice(0, 3) : [];
+  const loraPayload = lorasPicked.map((l) => ({ id: l.id, strength: loraOn[l.id] }));
+  const loraExtra = lorasPicked.length ? { loras: loraPayload, loraNames: lorasPicked.map((l) => l.name) } : {};
+  const useSmooth = nsfw && !isImage && smoothReady && smooth;
   function toggleNsfw() {
     if (!nsfw && !confirm("NSFW mode: adults only (18+).\n\nNever minors or anyone who looks underage, and no real, identifiable people without their consent.\n\nSwitch to NSFW mode?")) return;
     const next = !nsfw;
@@ -155,7 +174,7 @@ export default function Studio({ demo: falDemo, nsfwReady }: { demo: boolean; ns
     const r = await fetch("/api/image", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ backend: base.backend, model: base.model, prompt: base.prompt, aspect: base.aspect, count: base.count, strength: base.strength, imageUrl: base.t2v ? "" : base.imageUrl, imageData }),
+      body: JSON.stringify({ backend: base.backend, model: base.model, prompt: base.prompt, aspect: base.aspect, count: base.count, strength: base.strength, imageUrl: base.t2v ? "" : base.imageUrl, imageData, loras: base.loras }),
     });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
@@ -180,7 +199,7 @@ export default function Studio({ demo: falDemo, nsfwReady }: { demo: boolean; ns
     const r = await fetch("/api/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ backend: base.backend, imageData, imageUrl: base.imageUrl, prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, sound: base.sound, seed }),
+      body: JSON.stringify({ backend: base.backend, imageData, imageUrl: base.imageUrl, prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, sound: base.sound, seed, loras: base.loras, smooth: base.smooth }),
     });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
@@ -208,10 +227,10 @@ export default function Studio({ demo: falDemo, nsfwReady }: { demo: boolean; ns
         imageUrl = u.demo ? "demo-photo" : u.url; // demo: don't keep the big data URL
       }
       if (isImage) {
-        await submitImage({ media: "image", presetName: file ? "Edit" : "Your prompt", prompt: extra.trim(), model: imgModel.id, resolution, aspect, seconds: 0, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], count: imgCount, strength }, imageData);
+        await submitImage({ media: "image", presetName: file ? "Edit" : "Your prompt", prompt: extra.trim(), model: imgModel.id, resolution, aspect, seconds: 0, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], count: imgCount, strength, ...loraExtra }, imageData);
         return;
       }
-      const common = { model: model.id, resolution, aspect, seconds: secs, sound: withSound, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"] };
+      const common = { model: model.id, resolution, aspect, seconds: secs, sound: withSound, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], ...loraExtra, ...(useSmooth ? { smooth: true } : {}) };
       if (!picked.length) {
         await submit({ ...common, presetName: "Your prompt", prompt: extra.trim() }, undefined, imageData);
       }
@@ -375,6 +394,38 @@ export default function Studio({ demo: falDemo, nsfwReady }: { demo: boolean; ns
           )}
           </>)}
 
+          {nsfw && (
+            <div className="field">
+              <span>LoRAs <small className="opt">optional · up to 3</small></span>
+              {!lorasHere.length && <small className="note" style={{ marginTop: 0 }}>None set up yet. LoRA files go in /models/loras on your RunPod volume and are listed in loras.local.json.</small>}
+              {lorasHere.map((l) => {
+                const on = l.id in loraOn;
+                const full = !on && lorasPicked.length >= 3;
+                return (
+                  <div key={l.id} className="lora">
+                    <label className="check">
+                      <input type="checkbox" checked={on} disabled={full} onChange={() => { const n = { ...loraOn }; if (on) delete n[l.id]; else n[l.id] = l.strength ?? 0.8; saveLoras(n); }} />
+                      <span>{l.name}{l.trigger ? <small className="note"> · adds “{l.trigger}”</small> : null}</span>
+                    </label>
+                    {on && (
+                      <label className="lora__s">
+                        <span>Strength {loraOn[l.id].toFixed(2)}</span>
+                        <input type="range" min={0} max={1.5} step={0.05} value={loraOn[l.id]} onChange={(e) => saveLoras({ ...loraOn, [l.id]: Number(e.target.value) })} />
+                      </label>
+                    )}
+                    {l.note && <small className="note" style={{ marginTop: 0 }}>{l.note}</small>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {nsfw && !isImage && smoothReady && (
+            <label className="field check">
+              <input type="checkbox" checked={smooth} onChange={(e) => { setSmooth(e.target.checked); localStorage.setItem(SMOOTH, e.target.checked ? "1" : "0"); }} />
+              <span>Smooth motion (32 fps). Adds a few seconds per clip.</span>
+            </label>
+          )}
+
           <button className="go" disabled={!count || needsPhoto || busy} onClick={generate}>
             {busy ? "Starting…" : !count ? (isImage ? "Write a prompt" : "Write a prompt or pick a style") : isImage ? `Generate ${imgCount} image${imgCount === 1 ? "" : "s"}` : `Generate ${count} video${count === 1 ? "" : "s"}`}
           </button>
@@ -408,7 +459,7 @@ export default function Studio({ demo: falDemo, nsfwReady }: { demo: boolean; ns
                 </div>
                 <div className="job__body">
                   <b>{j.presetName}</b>
-                  <span className="job__meta">{j.media === "image" ? `${getImageModel(j.model)?.name} · ${j.aspect} · ${j.count ?? 1} image${(j.count ?? 1) === 1 ? "" : "s"}` : `${getModel(j.model)?.name} · ${j.resolution} · ${j.aspect} · ${j.seconds}s`}{j.sound ? " · sound" : ""}{j.t2v ? " · no photo" : ""}{j.media === "image" && !j.t2v ? " · edit" : ""}{j.seed != null ? ` · seed ${j.seed}` : ""}{j.cost != null ? ` · $${j.cost.toFixed(3)}` : ""}{j.gpuSeconds != null ? ` · ${Math.round(j.gpuSeconds)}s GPU` : ""}</span>
+                  <span className="job__meta">{j.media === "image" ? `${getImageModel(j.model)?.name} · ${j.aspect} · ${j.count ?? 1} image${(j.count ?? 1) === 1 ? "" : "s"}` : `${getModel(j.model)?.name} · ${j.resolution} · ${j.aspect} · ${j.seconds}s`}{j.sound ? " · sound" : ""}{j.smooth ? " · 32 fps" : ""}{j.loraNames?.length ? ` · ${j.loraNames.join(" + ")}` : ""}{j.t2v ? " · no photo" : ""}{j.media === "image" && !j.t2v ? " · edit" : ""}{j.seed != null ? ` · seed ${j.seed}` : ""}{j.cost != null ? ` · $${j.cost.toFixed(3)}` : ""}{j.gpuSeconds != null ? ` · ${Math.round(j.gpuSeconds)}s GPU` : ""}</span>
                   {j.error && <span className="err" style={{ marginTop: 0 }}>{j.error}</span>}
                   <div className="job__actions">
                     {j.videoUrl && (j.videoUrl.startsWith("data:")

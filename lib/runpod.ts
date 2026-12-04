@@ -30,14 +30,32 @@ const SIZES: Record<string, Record<Exclude<Aspect, "auto">, [number, number]>> =
 };
 export const FPS = 16;
 
+// Smoothing: RIFE frame interpolation (ComfyUI-Frame-Interpolation) doubles 16 fps to 32 fps.
+// Needs the custom worker image (worker/Dockerfile); COMFY_RIFE=1 says the endpoint has it.
+export const smoothReady = () => process.env.COMFY_RIFE === "1";
+
+type Wf = Record<string, { class_type: string; inputs: Record<string, unknown> }>;
+type LoraUse = { file: string; strength: number };
+
+// Chains LoraLoaderModelOnly nodes after the checkpoint and points the sampler at the last one.
+function applyLoras(wf: Wf, loras: LoraUse[] = []) {
+  let model: [string, number] = ["1", 0];
+  loras.slice(0, 3).forEach((l, i) => {
+    const id = String(20 + i);
+    wf[id] = { class_type: "LoraLoaderModelOnly", inputs: { model, lora_name: l.file, strength_model: l.strength } };
+    model = [id, 0];
+  });
+  wf["6"].inputs.model = model;
+}
+
 // ComfyUI API-format graph for a single-file Wan 2.2 "all-in-one" checkpoint (model + text encoder + VAE in one file).
 // The file name and sampler settings come from env so they match whatever you put on the network volume.
 // Output is an H.264 MP4 (CreateVideo + SaveVideo; worker-comfyui returns it in output.images, tested 2026-12-04).
 // COMFY_OUTPUT=webp falls back to an animated WebP, which only previews on a Mac and isn't a real video file.
-export function wanAioWorkflow(o: { prompt: string; negative: string; seed: number; resolution: string; aspect: Aspect; seconds: number; image?: string }) {
+export function wanAioWorkflow(o: { prompt: string; negative: string; seed: number; resolution: string; aspect: Aspect; seconds: number; image?: string; loras?: LoraUse[]; smooth?: boolean }) {
   const [width, height] = SIZES[o.resolution]?.[o.aspect === "auto" ? "9:16" : o.aspect] ?? SIZES["480p"]["9:16"];
   const length = Math.min(161, Math.max(17, Math.round(o.seconds * FPS) + 1));
-  const wf: Record<string, { class_type: string; inputs: Record<string, unknown> }> = {
+  const wf: Wf = {
     // Separate image-to-video and text-to-video checkpoints (e.g. Rapid AIO v10); WAN_AIO_CKPT is the fallback for both.
     "1": { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: (o.image ? process.env.WAN_AIO_CKPT_I2V : process.env.WAN_AIO_CKPT_T2V) || process.env.WAN_AIO_CKPT || "wan2.2-aio.safetensors" } },
     "2": { class_type: "CLIPTextEncode", inputs: { text: o.prompt, clip: ["1", 1] } },
@@ -57,23 +75,36 @@ export function wanAioWorkflow(o: { prompt: string; negative: string; seed: numb
     "7": { class_type: "VAEDecode", inputs: { samples: ["6", 0], vae: ["1", 2] } },
     "8": { class_type: "SaveAnimatedWEBP", inputs: { images: ["7", 0], filename_prefix: "lab", fps: FPS, lossless: false, quality: 85, method: "default" } },
   };
+  let frames: [string, number] = ["7", 0];
+  let fps = FPS;
+  if (o.smooth && smoothReady()) {
+    wf["30"] = {
+      class_type: "RIFE VFI",
+      inputs: { frames, ckpt_name: "rife47.pth", clear_cache_after_n_frames: 10, multiplier: 2, fast_mode: true, ensemble: true, scale_factor: 1 },
+    };
+    frames = ["30", 0];
+    fps = FPS * 2;
+  }
+  wf["8"].inputs.images = frames;
+  wf["8"].inputs.fps = fps;
   if (process.env.COMFY_OUTPUT !== "webp") {
-    wf["9"] = { class_type: "CreateVideo", inputs: { images: ["7", 0], fps: FPS } };
+    wf["9"] = { class_type: "CreateVideo", inputs: { images: frames, fps } };
     wf["8"] = { class_type: "SaveVideo", inputs: { video: ["9", 0], filename_prefix: "lab", format: "mp4", codec: "h264" } };
   }
   if (o.image) {
     wf["4"] = { class_type: "LoadImage", inputs: { image: "input.png" } };
     wf["5"].inputs.start_image = ["4", 0];
   }
+  applyLoras(wf, o.loras);
   return { workflow: wf, images: o.image ? [{ name: "input.png", image: o.image }] : undefined };
 }
 
 // Stills from the Wan 2.2 text-to-video checkpoint: a 1-frame "video". With a photo: encode it and re-sample
 // with `strength` (0.1 = small touch-ups, 1 = ignore the photo). Output: PNG via SaveImage.
-export function wanImageWorkflow(o: { prompt: string; negative: string; seed: number; width: number; height: number; count: number; strength: number; image?: string }) {
+export function wanImageWorkflow(o: { prompt: string; negative: string; seed: number; width: number; height: number; count: number; strength: number; image?: string; loras?: LoraUse[] }) {
   const ckpt = process.env.WAN_AIO_CKPT_T2V || process.env.WAN_AIO_CKPT || "wan2.2-aio.safetensors";
   const n = Math.min(4, Math.max(1, o.count));
-  const wf: Record<string, { class_type: string; inputs: Record<string, unknown> }> = {
+  const wf: Wf = {
     "1": { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: ckpt } },
     "2": { class_type: "CLIPTextEncode", inputs: { text: o.prompt, clip: ["1", 1] } },
     "3": { class_type: "CLIPTextEncode", inputs: { text: o.negative, clip: ["1", 1] } },
@@ -97,5 +128,6 @@ export function wanImageWorkflow(o: { prompt: string; negative: string; seed: nu
   } else {
     wf["12"] = { class_type: "EmptyHunyuanLatentVideo", inputs: { width: o.width, height: o.height, length: 1, batch_size: n } };
   }
+  applyLoras(wf, o.loras);
   return { workflow: wf, images: o.image ? [{ name: "input.png", image: o.image }] : undefined };
 }
