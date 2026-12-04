@@ -61,6 +61,10 @@ const STYLE: Record<string, string> = {
   film: "Vintage film look: 35mm film grain, warm faded tones, soft contrast.",
 };
 
+// With a start image: keep her face and identity identical to the first frame.
+export const FACE_LOCK =
+  "Keep her face exactly identical to the first frame throughout: same face shape, eyes, eyebrows, nose, lips, teeth, skin tone, makeup and hairstyle. She is the same person in every frame; her identity and facial features never change.";
+
 export function describeScene(b: Body, hasImage: boolean): string {
   const loc = (b.location || "").trim();
   const light = (b.light || "").trim();
@@ -68,10 +72,25 @@ export function describeScene(b: Body, hasImage: boolean): string {
   const setting = loc || light
     ? `Setting: ${[loc ? `she is ${loc}` : "", light ? `lit by ${light}` : ""].filter(Boolean).join(", ")}.`
     : hasImage ? "Keep the same location, background and lighting as the first frame." : "";
-  return [setting, style].filter(Boolean).join(" ");
+  return [setting, style, hasImage ? FACE_LOCK : ""].filter(Boolean).join(" ");
 }
 
-export function describeBody(b: Body): string {
+const art = (s: string) => (!s || s.startsWith("no ") || /(shorts|bottoms|briefs|panties)$/.test(s) ? s : `a ${s}`);
+// The bra / underwear she's wearing as a phrase ("a black lace demi bra"), or "" if not picked or set to none.
+export function wornTop(b: Body): string {
+  const bra = (b.bra || "").trim();
+  if (!bra || bra === "no bra") return "";
+  return art([b.braColor, b.material, bra].filter(Boolean).join(" "));
+}
+export function wornBottom(b: Body): string {
+  const bottom = (b.bottom || "").trim();
+  if (!bottom || bottom === "no panties") return "";
+  const color = b.matching === "1" ? b.braColor || b.bottomColor : b.bottomColor;
+  return art([color, b.material, bottom].filter(Boolean).join(" "));
+}
+
+// keep: which underwear is still on (the undress sequence drops removed items from the description).
+export function describeBody(b: Body, keep: { top: boolean; bottom: boolean } = { top: true, bottom: true }): string {
   const g = (k: string) => (b[k] || "").trim();
   const parts: string[] = [];
   const who = [g("ethnicity") === "mixed" ? "mixed-race" : g("ethnicity") === "white" ? "white" : g("ethnicity") ? g("ethnicity").replace(/\b\w/g, (c) => c.toUpperCase()) : ""]
@@ -105,12 +124,10 @@ export function describeBody(b: Body): string {
   const mat = g("material");
   const braColor = g("braColor");
   const bottomColor = b.matching === "1" ? braColor || g("bottomColor") : g("bottomColor");
-  const top = g("bra") === "no bra" ? "no bra" : g("bra") ? [braColor, mat, g("bra")].filter(Boolean).join(" ") : "";
-  const bottom = g("bottom") === "no panties" ? "no panties" : g("bottom") ? [bottomColor, mat, g("bottom")].filter(Boolean).join(" ") : "";
+  const top = !keep.top ? "" : g("bra") === "no bra" ? "no bra" : g("bra") ? [braColor, mat, g("bra")].filter(Boolean).join(" ") : "";
+  const bottom = !keep.bottom ? "" : g("bottom") === "no panties" ? "no panties" : g("bottom") ? [bottomColor, mat, g("bottom")].filter(Boolean).join(" ") : "";
   if (top || bottom) {
     const set = b.matching === "1" && top && bottom && top !== "no bra" && bottom !== "no panties" ? " as a matching set" : "";
-    // "a black lace thong", but "black lace boyshorts" / "no bra"
-    const art = (s: string) => (!s || s.startsWith("no ") || /(shorts|bottoms|briefs|panties)$/.test(s) ? s : `a ${s}`);
     parts.push(`Underneath she wears ${[art(top), art(bottom)].filter(Boolean).join(" and ")}${set}.`);
   }
   return parts.join(" ");

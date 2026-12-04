@@ -5,7 +5,8 @@ import { MODELS, RUNPOD_MODEL, RUNPOD_MODELS, getModel, runpodEstimate, lengthOf
 import { PRESETS, buildPrompt } from "@/lib/presets";
 import { IMAGE_MODELS, RUNPOD_IMAGE_MODEL, getImageModel } from "@/lib/imageModels";
 import type { Preset, PublicLora } from "@/lib/loras";
-import { BODY_FIELDS, describeBody, describeScene, type Body } from "@/lib/body";
+import { BODY_FIELDS, describeBody, describeScene, wornBottom, wornTop, type Body } from "@/lib/body";
+import { BOTTOMS, DEFAULT_OUTFIT, FINALES, POSES, TOPS, nextStage, stageAction, stages, stillWearing, type Outfit } from "@/lib/sequence";
 
 type JobState = "uploading" | "queued" | "running" | "done" | "failed";
 type Job = {
@@ -30,6 +31,7 @@ type Job = {
   loras?: { id: string; strength: number }[]; // NSFW: LoRAs used (ids + strengths)
   loraNames?: string[];
   smooth?: boolean; // NSFW clip: RIFE 32 fps
+  stage?: number; // undress sequence stage this clip was made for
   accelHigh?: number; // full Wan 2.2: lightx2v strengths
   accelLow?: number;
   thumb: string; // small data URL of the product photo
@@ -84,6 +86,11 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const [body, setBodyState] = useState<Body>({}); // NSFW Body & look picks
   const setBody = (b: Body) => { setBodyState(b); localStorage.setItem("vbx-body", JSON.stringify(b)); };
   useEffect(() => { try { setBodyState(JSON.parse(localStorage.getItem("vbx-body") || "{}")); } catch {} }, []);
+  // Undress sequence: outfit settings + the stage currently loaded (null = not using the sequence).
+  const [outfit, setOutfitState] = useState<Outfit>(DEFAULT_OUTFIT);
+  const setOutfit = (o: Outfit) => { setOutfitState(o); localStorage.setItem("vbx-outfit", JSON.stringify(o)); };
+  useEffect(() => { try { setOutfitState({ ...DEFAULT_OUTFIT, ...JSON.parse(localStorage.getItem("vbx-outfit") || "{}") }); } catch {} }, []);
+  const [seqStage, setSeqStage] = useState<number | null>(null);
   const [accel, setAccel] = useState<{ high: number; low: number }>({ high: 0.5, low: 1 });
   const [nsfw, setNsfw] = useState(false);
   const [media, setMediaState] = useState<"video" | "image">("video");
@@ -188,7 +195,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const withSound = model.sound === "toggle" && sound;
   // Your prompt alone makes one video; each picked shot style makes one video (with your prompt added).
   // NSFW: your idea + the quick action's wording. SFW: your prompt as typed.
-  const bodyText = nsfw ? describeBody(body) : "";
+  const bodyText = nsfw ? describeBody(body, seqStage != null ? stillWearing(seqStage) : undefined) : "";
   const sceneText = nsfw ? describeScene(body, !!file) : "";
   // Order: your idea, body & look, action wording, then the scene (last, so it wins over anything in the action).
   const fullPrompt = nsfw ? [extra.trim(), bodyText, action.trim(), sceneText].filter(Boolean).join(" ") : extra.trim();
@@ -214,7 +221,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   }
 
   // "Continue from last frame": the clip's final frame becomes the start image, so step-by-step actions chain smoothly.
-  async function continueFrom(url: string) {
+  async function continueFrom(url: string, stage?: number) {
     try {
       const v = document.createElement("video");
       v.muted = true; v.playsInline = true; v.crossOrigin = "anonymous"; v.preload = "auto"; v.src = url;
@@ -227,6 +234,15 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
       const blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("frame"))), "image/png"));
       onFile(new File([blob], "last-frame.png", { type: "image/png" }));
       setMedia("video");
+      // Undress sequence: load the next stage, or after the last one, the "Then…" choice.
+      if (stage != null) {
+        const nx = nextStage(stage, outfit, body);
+        if (nx != null) applyStage(nx);
+        else {
+          const then = presetList.find((p) => p.id === outfit.then);
+          if (then) applyPreset(then); else { setActivePreset(""); setAction(""); setSeqStage(null); }
+        }
+      }
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch {
       setError("Couldn't grab the last frame. Download the clip, take a screenshot of the end, and drop it in.");
@@ -282,7 +298,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
         await submitImage({ media: "image", presetName: nsfw && activeName ? activeName : file ? "Edit" : "Your prompt", prompt: fullPrompt, model: imgModel.id, resolution, aspect, seconds: 0, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], count: imgCount, strength, ...loraExtra }, imageData);
         return;
       }
-      const common = { model: model.id, resolution, aspect, seconds: secs, sound: withSound, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], ...loraExtra, ...(useSmooth ? { smooth: true } : {}), ...(fullModel ? { accelHigh: accel.high, accelLow: accel.low } : {}) };
+      const common = { model: model.id, resolution, aspect, seconds: secs, sound: withSound, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], ...(seqStage != null ? { stage: seqStage } : {}), ...loraExtra, ...(useSmooth ? { smooth: true } : {}), ...(fullModel ? { accelHigh: accel.high, accelLow: accel.low } : {}) };
       if (!picked.length) {
         await submit({ ...common, presetName: nsfw && activeName ? activeName : "Your prompt", prompt: fullPrompt }, undefined, imageData);
       }
@@ -301,8 +317,25 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const shown = jobs.filter((j) => (j.backend ?? "fal") === backend && (j.media ?? "video") === media);
 
   // Quick actions: one click sets the LoRAs, strengths, action wording (and length, if the preset has one).
-  const activeName = presetList.find((p) => p.id === activePreset)?.name ?? "";
+  const seqList = stages(outfit, body);
+  const activeName = seqStage != null ? `Undress ${seqList[seqStage]?.label ?? ""}` : presetList.find((p) => p.id === activePreset)?.name ?? "";
+  function applyStage(n: number) {
+    if (activePreset === `seq-${n}`) { setActivePreset(""); setAction(""); saveLoras({}); setSeqStage(null); return; }
+    const a = stageAction(n, outfit, body);
+    saveLoras(Object.fromEntries(a.loras.filter((l) => loras.some((x) => x.id === l.id)).map((l) => [l.id, l.strength])));
+    setAction(a.action);
+    setSeconds(a.seconds);
+    setMedia("video");
+    setActivePreset(`seq-${n}`);
+    setSeqStage(n);
+  }
+  // Outfit or underwear changed while a stage is loaded: rewrite that stage's wording (LoRAs left as you set them).
+  useEffect(() => {
+    if (seqStage != null) setAction(stageAction(seqStage, outfit, body).action);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outfit, body]);
   function applyPreset(p: Preset) {
+    setSeqStage(null);
     if (p.id === activePreset) { setActivePreset(""); setAction(""); saveLoras({}); return; }
     saveLoras(Object.fromEntries(p.loras.filter((l) => loras.some((x) => x.id === l.id)).slice(0, 3).map((l) => [l.id, l.strength])));
     setAction(p.action ?? "");
@@ -411,6 +444,39 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
 
           {nsfw && presetList.length > 0 && (
             <div className="quick">
+              <div className="seq">
+                <span className="quick__title">Undress sequence <small className="opt">one 5 s clip per stage · on each finished clip press "Continue: next stage"</small></span>
+                <div className="body__grid">
+                  <label className="body__f"><span>Top</span>
+                    <select value={outfit.top} onChange={(e) => setOutfit({ ...outfit, top: e.target.value })}>{TOPS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+                  <label className="body__f"><span>Bottoms</span>
+                    <select value={outfit.bottoms} disabled={outfit.top === "dress"} onChange={(e) => setOutfit({ ...outfit, bottoms: e.target.value })}>{BOTTOMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+                  <label className="body__f"><span>Start</span>
+                    <select value={outfit.pose} onChange={(e) => setOutfit({ ...outfit, pose: e.target.value })}>{POSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+                  <label className="body__f"><span>Finale</span>
+                    <select value={outfit.finale} onChange={(e) => setOutfit({ ...outfit, finale: e.target.value })}>{FINALES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+                  <label className="body__f"><span>Then…</span>
+                    <select value={outfit.then} onChange={(e) => setOutfit({ ...outfit, then: e.target.value })}>
+                      <option value="">Stop after the finale</option>
+                      {presetList.filter((p) => p.group === "Continue to…" || p.group === "Positions").map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select></label>
+                  <label className="check body__f" style={{ alignSelf: "end" }}>
+                    <input type="checkbox" checked={outfit.sunglasses} onChange={(e) => setOutfit({ ...outfit, sunglasses: e.target.checked })} /><span>Wearing sunglasses</span></label>
+                </div>
+                <small className="note" style={{ marginTop: 0 }}>
+                  {wornTop(body) || wornBottom(body)
+                    ? `Underwear (from Body & look): ${[wornTop(body), wornBottom(body)].filter(Boolean).join(" + ")}. Clothes come off to the underwear first.`
+                    : "No underwear picked in Body & look: clothes come off to bare skin, and the bra / panties stages are skipped."}
+                </small>
+                <div className="chips">
+                  {seqList.map((s) => (
+                    <span key={s.n} className={`chip${activePreset === `seq-${s.n}` ? " is-on" : ""}${s.enabled ? "" : " is-off"}`}>
+                      <button type="button" disabled={!s.enabled} onClick={() => applyStage(s.n)} aria-pressed={activePreset === `seq-${s.n}`} aria-describedby={s.enabled ? undefined : `why-${s.n}`}>{s.label}</button>
+                      {!s.enabled && <span id={`why-${s.n}`} className="sr-only">{s.why}</span>}
+                    </span>
+                  ))}
+                </div>
+              </div>
               <span className="quick__title">Quick actions <small className="opt">one click sets LoRAs + wording · click again to clear</small></span>
               {presetGroups.map((g) => (
                 <div key={g} className="quick__group">
@@ -625,7 +691,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                       <a key={i} className="link" href={u} {...(u.startsWith("data:") ? { download: `image-${j.id}-${i + 1}.png` } : { target: "_blank", rel: "noreferrer" })}>{j.images!.length > 1 ? `Image ${i + 1}` : "Open / download"}</a>
                     ))}
                     {j.images?.[0] && <button className="link" onClick={() => animate(j.images![0])}>Animate this</button>}
-                    {j.videoUrl && j.kind !== "image" && j.state === "done" && <button className="link" onClick={() => continueFrom(j.videoUrl!)}>Continue from last frame</button>}
+                    {j.videoUrl && j.kind !== "image" && j.state === "done" && <button className="link" onClick={() => continueFrom(j.videoUrl!, j.stage)}>{j.stage != null ? "Continue: next stage" : "Continue from last frame"}</button>}
                     <button className="link" onClick={() => navigator.clipboard.writeText(j.prompt)}>Copy prompt</button>
                     {(j.state === "done" || j.state === "failed") && (j.imageUrl || j.t2v || j.demo) && !(j.backend === "runpod" && !j.t2v) && j.media !== "image" && (
                       <button className="link" onClick={() => submit({ ...j, error: undefined, videoUrl: undefined, seed: undefined })}>Try again</button>
