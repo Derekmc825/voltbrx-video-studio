@@ -1,15 +1,17 @@
 import { getModel, lengthOf, type Aspect, type Resolution } from "@/lib/models";
 import { NEGATIVE_PROMPT } from "@/lib/presets";
 import { demoMode, falFetch, QUEUE } from "@/lib/fal";
+import { runpodFetch, runpodReady, wanAioWorkflow } from "@/lib/runpod";
 
 export const runtime = "nodejs";
 
-type Body = { imageUrl: string; prompt: string; model: string; resolution: Resolution; aspect: Aspect; seconds?: number; sound?: boolean; seed?: number };
+type Body = { backend?: "fal" | "runpod"; imageData?: string; imageUrl: string; prompt: string; model: string; resolution: Resolution; aspect: Aspect; seconds?: number; sound?: boolean; seed?: number };
 
 // Starts one video job on fal's queue and returns at once; the browser polls /api/status.
 // (Videos take 1–5 minutes, longer than a Vercel function should wait.)
 export async function POST(req: Request) {
   const b = (await req.json()) as Body;
+  if (b.backend === "runpod") return runpodJob(b);
   const m = getModel(b.model);
   if (!m) return Response.json({ error: "Unknown model" }, { status: 400 });
   if (!b.prompt?.trim()) return Response.json({ error: "Write a prompt" }, { status: 400 });
@@ -55,4 +57,26 @@ export async function POST(req: Request) {
   console.log(`[generate] ${endpoint} queued ${(r.body as { request_id: string }).request_id} photo=${!t2v}`);
   const q = r.body as { request_id: string; status_url: string; response_url: string };
   return Response.json({ requestId: q.request_id, statusUrl: q.status_url, responseUrl: q.response_url });
+}
+
+// NSFW mode: your own ComfyUI on RunPod Serverless. No outside content filter; your endpoint, your rules
+// (still never minors or real people without consent).
+async function runpodJob(b: Body) {
+  if (!b.prompt?.trim()) return Response.json({ error: "Write a prompt" }, { status: 400 });
+  const seconds = Math.min(10, Math.max(2, Number(b.seconds) || 5));
+  const resolution = b.resolution === "720p" ? "720p" : "480p";
+  const seed = typeof b.seed === "number" ? b.seed : Math.floor(Math.random() * 2 ** 31);
+  const image = b.imageData && /^data:image\/(jpeg|png|webp);base64,/.test(b.imageData) ? b.imageData : undefined;
+  if (image && image.length > 7_000_000) return Response.json({ error: "Photo too large" }, { status: 413 });
+  const input = wanAioWorkflow({ prompt: b.prompt.slice(0, 2000), negative: NEGATIVE_PROMPT, seed, resolution, aspect: b.aspect, seconds, image });
+
+  if (!runpodReady()) return Response.json({ demo: true, requestId: `demo-${Date.now()}`, seed });
+  const r = await runpodFetch("/run", { method: "POST", body: JSON.stringify({ input }) });
+  if (!r.ok) {
+    console.error(`[generate] runpod rejected (${r.status}):`, JSON.stringify(r.body).slice(0, 800));
+    return Response.json({ error: "RunPod rejected the job", detail: r.body }, { status: 502 });
+  }
+  const id = (r.body as { id: string }).id;
+  console.log(`[generate] runpod queued ${id} photo=${!!image}`);
+  return Response.json({ requestId: id, seed });
 }

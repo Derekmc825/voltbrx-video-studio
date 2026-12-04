@@ -60,3 +60,9 @@ textarea { min-height: 64px; resize: vertical; }
 .check span { color: var(--text) !important; font-size: 13px; }
 .opt { font-size: 11px; text-transform: none; letter-spacing: 0; color: var(--muted); font-weight: 400; margin-left: 6px; }
 .job__text { margin: 0; padding: 16px; font-size: 12px; line-height: 1.5; color: var(--muted); background: linear-gradient(160deg, #2a1830, #10252a); width: 100%; height: 100%; overflow: hidden; }
+.nsfw-btn { margin-left: auto; border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 999px; padding: 6px 14px; font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
+.nsfw-btn:hover { border-color: var(--bad); color: var(--text); }
+.nsfw-btn.is-on { background: #7f1d1d; border-color: var(--bad); color: #fff; }
+.is-nsfw { --accent: #ef4444; --accent-2: #f97316; }
+.is-nsfw .go { background: linear-gradient(90deg, #dc2626, #f97316); }
+.job__text { white-space: pre-line; }

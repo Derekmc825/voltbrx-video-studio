@@ -37,3 +37,31 @@ Without `FAL_KEY` the app runs in **demo mode**: the whole flow works, but no re
 - `app/api/status` is polled every 5 s until the clip is ready.
 - The job list is kept in your browser (localStorage). fal video links can expire: download clips you keep.
 - Shot prompts live in `lib/presets.ts`; models and prices in `lib/models.ts`.
+
+## NSFW mode (your own ComfyUI on RunPod Serverless)
+The **NSFW** button (top right) switches the app to your own ComfyUI running on RunPod Serverless: no outside
+content filter, pay per second of GPU time. Fal mode and its clips stay separate. Hard limits still apply:
+never minors or anyone who looks underage, and no real, identifiable people without consent.
+
+**Not yet tested against a real endpoint** — the workflow (`lib/runpod.ts`) is written for a single-file Wan 2.2
+"all-in-one" checkpoint and may need adjusting to the model you choose.
+
+### Setup (you do steps 1–4; the app needs nothing else)
+1. **RunPod account** with credit ($10–20 is plenty to start).
+2. **Network volume** (Storage → New network volume), ~80 GB, in a region with 24 GB+ GPUs.
+3. **Load the model onto the volume:** start a cheap GPU *pod* with the volume attached (it mounts at
+   `/workspace`), open its terminal/Jupyter, and download your Wan 2.2 all-in-one checkpoint into
+   `/workspace/models/checkpoints/`. (On the serverless worker the same folder is `/runpod-volume/models/checkpoints/`.)
+   Then stop and delete the pod — the volume keeps the files.
+4. **Serverless endpoint:** Serverless → New endpoint → Docker image `runpod/worker-comfyui:<latest>-base`
+   (see the worker's GitHub releases for the current version), attach the network volume, GPU with 24 GB+
+   (48 GB for 720p / longer clips), **Max workers 1**, **Active workers 0** (so it costs nothing when idle).
+5. **App:** add to `.env.local` — `RUNPOD_API_KEY` (RunPod → Settings → API keys, scope: this endpoint),
+   `RUNPOD_ENDPOINT_ID`, `WAN_AIO_CKPT` (the exact file name), `RUNPOD_USD_PER_SEC` — then restart the app.
+
+### How it works / limits
+- The app sends a ComfyUI API workflow to `/run` and polls `/status/{id}`.
+- `worker-comfyui` only returns image outputs, so clips come back as **animated WebP** (`SaveAnimatedWEBP`).
+  They arrive inside the page and are **not kept after reload** — download the ones you keep.
+- The first clip after a pause waits for the GPU to start and load the model (cold start), so it's slower and costs a bit more.
+- A start image is optional; without one the clip is made from the prompt alone.

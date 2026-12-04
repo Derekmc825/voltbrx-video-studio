@@ -12,7 +12,7 @@ export type Length =
 export type ModelInfo = {
   id: string; // fal endpoint id (image-to-video)
   t2vId?: string; // text-to-video endpoint, used when no photo is given
-  family: "2.2" | "2.6";
+  family: "2.2" | "2.6" | "runpod";
   name: string;
   note: string;
   resolutions: Resolution[];
@@ -67,8 +67,21 @@ export const MODELS: ModelInfo[] = [
   },
 ];
 
+// NSFW mode: your own ComfyUI on RunPod Serverless (see lib/runpod.ts). Billed by GPU time, shown per clip.
+export const RUNPOD_MODEL: ModelInfo = {
+  id: "runpod/wan22-aio",
+  t2vId: "runpod/wan22-aio",
+  family: "runpod",
+  name: "Your RunPod · Wan 2.2 AIO",
+  note: "Your own ComfyUI endpoint. No outside content filter. Cost = GPU time, shown on each clip.",
+  resolutions: ["480p", "720p"],
+  length: { kind: "slider", fps: 16, max: 10 },
+  sound: "none",
+  price: () => 0,
+};
+
 export function getModel(id: string): ModelInfo | undefined {
-  return MODELS.find((m) => m.id === id);
+  return MODELS.find((m) => m.id === id) ?? (id === RUNPOD_MODEL.id ? RUNPOD_MODEL : undefined);
 }
 
 export function lengthOf(m: ModelInfo, seconds: number): number {

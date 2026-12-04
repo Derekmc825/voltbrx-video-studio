@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MODELS, getModel, lengthOf, type Aspect, type Resolution } from "@/lib/models";
+import { MODELS, RUNPOD_MODEL, getModel, lengthOf, type Aspect, type Resolution } from "@/lib/models";
 import { PRESETS, buildPrompt } from "@/lib/presets";
 
 type JobState = "uploading" | "queued" | "running" | "done" | "failed";
@@ -15,6 +15,11 @@ type Job = {
   seconds: number;
   sound?: boolean;
   t2v?: boolean; // made from the prompt only, no photo
+  backend?: "fal" | "runpod";
+  kind?: "video" | "image"; // RunPod clips come back as animated WebP (an image)
+  cost?: number; // RunPod: actual cost from GPU seconds
+  gpuSeconds?: number;
+  expired?: boolean; // inline clip not kept after reload (too big for browser storage)
   thumb: string; // small data URL of the product photo
   imageUrl: string; // fal storage URL (empty in demo mode)
   requestId?: string;
@@ -29,6 +34,7 @@ type Job = {
 };
 
 const STORE = "vbx-video-jobs-v1";
+const MODE = "vbx-video-nsfw";
 
 // Shrink the photo in the browser (max 1600 px, JPEG) so uploads stay under Vercel's request limit.
 // With a format picked, pad the photo (never crop) to that shape, so the whole shirt stays in frame and
@@ -52,7 +58,8 @@ async function resize(file: File, max: number, quality = 0.9, aspect: Aspect = "
 const toDataUrl = (b: Blob) =>
   new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsDataURL(b); });
 
-export default function Studio({ demo }: { demo: boolean }) {
+export default function Studio({ demo: falDemo, nsfwReady }: { demo: boolean; nsfwReady: boolean }) {
+  const [nsfw, setNsfw] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string>("");
   const [over, setOver] = useState(false);
@@ -70,7 +77,17 @@ export default function Studio({ demo }: { demo: boolean }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const loaded = useRef(false);
 
-  const model = getModel(modelId)!;
+  const backend = nsfw ? "runpod" : "fal";
+  const demo = nsfw ? !nsfwReady : falDemo;
+  const model = nsfw ? RUNPOD_MODEL : getModel(modelId) ?? MODELS[0];
+  useEffect(() => { setNsfw(localStorage.getItem(MODE) === "1"); }, []);
+  function toggleNsfw() {
+    if (!nsfw && !confirm("NSFW mode: adults only (18+).\n\nNever minors or anyone who looks underage, and no real, identifiable people without their consent.\n\nSwitch to NSFW mode?")) return;
+    const next = !nsfw;
+    setNsfw(next);
+    setPicked([]);
+    localStorage.setItem(MODE, next ? "1" : "0");
+  }
   useEffect(() => { if (!model.resolutions.includes(resolution)) setResolution(model.resolutions[model.resolutions.length - 1]); }, [model, resolution]);
 
   // Keep the job list between visits (this browser only).
@@ -78,7 +95,12 @@ export default function Studio({ demo }: { demo: boolean }) {
     try { setJobs(JSON.parse(localStorage.getItem(STORE) || "[]")); } catch {}
     loaded.current = true;
   }, []);
-  useEffect(() => { if (loaded.current) localStorage.setItem(STORE, JSON.stringify(jobs.slice(0, 60))); }, [jobs]);
+  useEffect(() => {
+    if (!loaded.current) return;
+    // Inline (data:) clips are megabytes: keep them only until the page closes.
+    const keep = jobs.slice(0, 60).map((j) => (j.videoUrl?.startsWith("data:") ? { ...j, videoUrl: undefined, expired: true } : j));
+    try { localStorage.setItem(STORE, JSON.stringify(keep)); } catch {}
+  }, [jobs]);
 
   const patch = useCallback((id: string, p: Partial<Job>) => setJobs((js) => js.map((j) => (j.id === id ? { ...j, ...p } : j))), []);
 
@@ -87,9 +109,9 @@ export default function Studio({ demo }: { demo: boolean }) {
     const t = setInterval(() => {
       jobs.filter((j) => (j.state === "queued" || j.state === "running") && j.requestId).forEach(async (j) => {
         try {
-          const r = await fetch("/api/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requestId: j.requestId, statusUrl: j.statusUrl, responseUrl: j.responseUrl }) });
+          const r = await fetch("/api/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requestId: j.requestId, statusUrl: j.statusUrl, responseUrl: j.responseUrl, backend: j.backend }) });
           const s = await r.json();
-          if (s.state === "done") patch(j.id, { state: "done", videoUrl: s.videoUrl, seed: s.seed, demo: s.demo });
+          if (s.state === "done") patch(j.id, { state: "done", videoUrl: s.videoUrl, seed: s.seed ?? j.seed, demo: s.demo, kind: s.kind, cost: s.cost, gpuSeconds: s.seconds });
           else if (s.state === "failed") patch(j.id, { state: "failed", error: typeof s.error === "string" ? s.error : JSON.stringify(s.error ?? "Failed").slice(0, 300) });
           else if (s.state !== j.state) patch(j.id, { state: s.state });
         } catch {}
@@ -113,25 +135,30 @@ export default function Studio({ demo }: { demo: boolean }) {
   const cost = useMemo(() => count * model.price(resolution, secs, withSound), [count, model, resolution, secs, withSound]);
   const needsPhoto = !file && !model.t2vId;
 
-  async function submit(base: Omit<Job, "id" | "state" | "createdAt">, seed?: number) {
+  async function submit(base: Omit<Job, "id" | "state" | "createdAt">, seed?: number, imageData?: string) {
     const id = Math.random().toString(36).slice(2);
     setJobs((js) => [{ ...base, id, state: "queued", createdAt: Date.now() }, ...js]);
     const r = await fetch("/api/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ imageUrl: base.imageUrl, prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, sound: base.sound, seed }),
+      body: JSON.stringify({ backend: base.backend, imageData, imageUrl: base.imageUrl, prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, sound: base.sound, seed }),
     });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
-    else patch(id, { requestId: q.requestId, statusUrl: q.statusUrl, responseUrl: q.responseUrl, demo: q.demo });
+    else patch(id, { requestId: q.requestId, statusUrl: q.statusUrl, responseUrl: q.responseUrl, demo: q.demo, seed: q.seed });
   }
 
   async function generate() {
     if (!count || needsPhoto) return;
     setBusy(true); setError("");
     try {
-      let imageUrl = "", thumb = "";
-      if (file) {
+      let imageUrl = "", thumb = "", imageData: string | undefined;
+      if (file && nsfw) {
+        // RunPod: the photo goes inside the job request (no fal storage).
+        imageData = await toDataUrl(await resize(file, 1280, 0.9, aspect));
+        thumb = await toDataUrl(await resize(file, 360, 0.8, aspect));
+        imageUrl = "inline";
+      } else if (file) {
         const blob = await resize(file, 1600, 0.9, aspect);
         thumb = await toDataUrl(await resize(file, 360, 0.8, aspect));
         const fd = new FormData();
@@ -141,9 +168,9 @@ export default function Studio({ demo }: { demo: boolean }) {
         if (!up.ok) throw new Error(u.error || "Upload failed");
         imageUrl = u.demo ? "demo-photo" : u.url; // demo: don't keep the big data URL
       }
-      const common = { model: modelId, resolution, aspect, seconds: secs, sound: withSound, thumb, imageUrl, t2v: !file };
+      const common = { model: model.id, resolution, aspect, seconds: secs, sound: withSound, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"] };
       if (!picked.length) {
-        await submit({ ...common, presetName: "Your prompt", prompt: extra.trim() });
+        await submit({ ...common, presetName: "Your prompt", prompt: extra.trim() }, undefined, imageData);
       }
       for (const pid of picked) {
         const preset = PRESETS.find((p) => p.id === pid)!;
@@ -156,14 +183,18 @@ export default function Studio({ demo }: { demo: boolean }) {
     }
   }
 
+  // Each mode shows only its own clips.
+  const shown = jobs.filter((j) => (j.backend ?? "fal") === backend);
+
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
   return (
-    <main className="wrap">
+    <main className={`wrap${nsfw ? " is-nsfw" : ""}`}>
       <header className="head">
-        <h1><b>VOLT BRX</b> Video Studio</h1>
-        <span className="tag">Wan 2.2 + 2.6 · fal.ai</span>
-        {demo && <span className="tag tag--demo">Demo mode: add FAL_KEY for real videos</span>}
+        {nsfw ? <h1><b>AI</b> Video Lab</h1> : <h1><b>VOLT BRX</b> Video Studio</h1>}
+        <span className="tag">{nsfw ? "Your RunPod · ComfyUI" : "Wan 2.2 + 2.6 · fal.ai"}</span>
+        {demo && <span className="tag tag--demo">{nsfw ? "Demo mode: add RunPod keys for real videos" : "Demo mode: add FAL_KEY for real videos"}</span>}
+        <button type="button" className={`nsfw-btn${nsfw ? " is-on" : ""}`} onClick={toggleNsfw} aria-pressed={nsfw}>NSFW {nsfw ? "on" : "off"}</button>
       </header>
 
       <div className="grid">
@@ -174,7 +205,7 @@ export default function Studio({ demo }: { demo: boolean }) {
             <textarea style={{ minHeight: 110 }} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="e.g. Camera slowly orbits the shirt on a mannequin in a dark studio, neon pink and teal rim light, light smoke drifting. The logo and print stay sharp and unchanged." />
           </label>
 
-          <h2 style={{ marginTop: 18 }}>2 · Product photo <small className="opt">optional</small></h2>
+          <h2 style={{ marginTop: 18 }}>2 · {nsfw ? "Start image" : "Product photo"} <small className="opt">optional</small></h2>
           <div
             className={`drop${over ? " is-over" : ""}`}
             onClick={() => inputRef.current?.click()}
@@ -182,12 +213,13 @@ export default function Studio({ demo }: { demo: boolean }) {
             onDragLeave={() => setOver(false)}
             onDrop={(e) => { e.preventDefault(); setOver(false); onFile(e.dataTransfer.files[0]); }}
           >
-            {preview ? <img src={preview} alt="Product" /> : <div>Drop a product photo here<br /><small>or click to choose · JPG / PNG / WebP</small></div>}
+            {preview ? <img src={preview} alt="Start image" /> : <div>Drop {nsfw ? "a start image" : "a product photo"} here<br /><small>or click to choose · JPG / PNG / WebP</small></div>}
           </div>
           <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
           {preview && <button className="link" style={{ marginTop: 8 }} onClick={() => { setFile(null); setPreview(""); if (inputRef.current) inputRef.current.value = ""; }}>Remove photo</button>}
-          <p className="note">{file ? "The video starts from this photo, so your real print shows." : "No photo = the model invents the shirt from your words (your real logo won't appear)."}</p>
+          <p className="note">{nsfw ? (file ? "The video starts from this image." : "No image = made from your prompt alone.") : file ? "The video starts from this photo, so your real print shows." : "No photo = the model invents the shirt from your words (your real logo won't appear)."}</p>
 
+          {!nsfw && <>
           <h2 style={{ marginTop: 18 }}>3 · Shot styles <small className="opt">optional</small></h2>
           <p className="note" style={{ marginTop: -6, marginBottom: 10 }}>Pick none to use only your prompt. Each style picked makes its own video, with your prompt added.</p>
           <div className="presets">
@@ -203,13 +235,18 @@ export default function Studio({ demo }: { demo: boolean }) {
               <input className="input" value={product} onChange={(e) => setProduct(e.target.value)} />
             </label>
           )}
+          </>}
 
-          <h2 style={{ marginTop: 18 }}>4 · Output</h2>
+          <h2 style={{ marginTop: 18 }}>{nsfw ? "3" : "4"} · Output</h2>
           <label className="field">
             <span>Model</span>
-            <select value={modelId} onChange={(e) => setModelId(e.target.value)}>
-              {MODELS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-            </select>
+            {nsfw ? (
+              <select value={RUNPOD_MODEL.id} disabled><option value={RUNPOD_MODEL.id}>{RUNPOD_MODEL.name}</option></select>
+            ) : (
+              <select value={modelId} onChange={(e) => setModelId(e.target.value)}>
+                {MODELS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            )}
             <small className="note" style={{ marginTop: 0 }}>{model.note}</small>
           </label>
           <div className="row">
@@ -255,24 +292,26 @@ export default function Studio({ demo }: { demo: boolean }) {
             {busy ? "Starting…" : !count ? "Write a prompt or pick a style" : `Generate ${count} video${count === 1 ? "" : "s"}`}
           </button>
           {needsPhoto && <p className="err">{model.name} needs a product photo. Add one, or pick another model.</p>}
-          <p className="cost">Estimated cost ≈ ${cost.toFixed(2)} on fal.ai {demo && "(demo mode: free, no real video)"}</p>
+          <p className="cost">{nsfw ? "Billed by RunPod GPU time; each clip shows its cost when done." : `Estimated cost ≈ $${cost.toFixed(2)} on fal.ai`} {demo && "(demo mode: free, no real video)"}</p>
           {error && <p className="err">{error}</p>}
         </section>
 
         <section className="panel">
           <h2>Videos</h2>
-          {!jobs.length && <div className="empty">Your videos show up here. Each one takes about 1–5 minutes.</div>}
+          {!shown.length && <div className="empty">Your videos show up here. Each one takes about 1–5 minutes{nsfw ? " (the first after a pause takes longer while the GPU starts)" : ""}.</div>}
           <div className="jobs">
-            {jobs.map((j) => (
+            {shown.map((j) => (
               <article className="job" key={j.id}>
                 <div className="job__media" data-aspect={j.aspect}>
-                  {j.state === "done" && j.videoUrl ? (
+                  {j.state === "done" && j.videoUrl && j.kind === "image" ? (
+                    <img src={j.videoUrl} alt="" />
+                  ) : j.state === "done" && j.videoUrl ? (
                     <video src={j.videoUrl} controls loop muted playsInline autoPlay />
                   ) : (
                     j.thumb ? (
                       <img className={j.state === "done" && j.demo ? "demo" : ""} src={j.thumb} alt="" style={{ opacity: j.state === "done" ? 1 : 0.45 }} />
                     ) : (
-                      <p className={`job__text${j.state === "done" && j.demo ? " demo" : ""}`}>{j.prompt}</p>
+                      <p className={`job__text${j.state === "done" && j.demo ? " demo" : ""}`}>{j.expired ? "Clip not kept after reload: download clips before closing the page.\n\n" : ""}{j.prompt}</p>
                     )
                   )}
                   {(j.state === "queued" || j.state === "running") && <span className="spin" />}
@@ -280,12 +319,14 @@ export default function Studio({ demo }: { demo: boolean }) {
                 </div>
                 <div className="job__body">
                   <b>{j.presetName}</b>
-                  <span className="job__meta">{getModel(j.model)?.name} · {j.resolution} · {j.aspect}{` · ${j.seconds}s`}{j.sound ? " · sound" : ""}{j.t2v ? " · no photo" : ""}{j.seed != null ? ` · seed ${j.seed}` : ""}</span>
+                  <span className="job__meta">{getModel(j.model)?.name} · {j.resolution} · {j.aspect}{` · ${j.seconds}s`}{j.sound ? " · sound" : ""}{j.t2v ? " · no photo" : ""}{j.seed != null ? ` · seed ${j.seed}` : ""}{j.cost != null ? ` · $${j.cost.toFixed(3)}` : ""}{j.gpuSeconds != null ? ` · ${Math.round(j.gpuSeconds)}s GPU` : ""}</span>
                   {j.error && <span className="err" style={{ marginTop: 0 }}>{j.error}</span>}
                   <div className="job__actions">
-                    {j.videoUrl && <a className="link" href={j.videoUrl} target="_blank" rel="noreferrer">Open / download</a>}
+                    {j.videoUrl && (j.videoUrl.startsWith("data:")
+                      ? <a className="link" href={j.videoUrl} download={`clip-${j.id}.${j.kind === "image" ? "webp" : "mp4"}`}>Download</a>
+                      : <a className="link" href={j.videoUrl} target="_blank" rel="noreferrer">Open / download</a>)}
                     <button className="link" onClick={() => navigator.clipboard.writeText(j.prompt)}>Copy prompt</button>
-                    {(j.state === "done" || j.state === "failed") && (j.imageUrl || j.t2v || j.demo) && (
+                    {(j.state === "done" || j.state === "failed") && (j.imageUrl || j.t2v || j.demo) && !(j.backend === "runpod" && !j.t2v) && (
                       <button className="link" onClick={() => submit({ ...j, error: undefined, videoUrl: undefined, seed: undefined })}>Try again</button>
                     )}
                     <button className="link" onClick={() => setJobs((js) => js.filter((x) => x.id !== j.id))}>Remove</button>
@@ -294,7 +335,7 @@ export default function Studio({ demo }: { demo: boolean }) {
               </article>
             ))}
           </div>
-          <p className="note">Videos are stored by fal.ai and links can expire. Download the ones you keep.</p>
+          <p className="note">{nsfw ? "Clips come back inside the page and are not kept after reload. Download the ones you keep." : "Videos are stored by fal.ai and links can expire. Download the ones you keep."}</p>
         </section>
       </div>
     </main>
