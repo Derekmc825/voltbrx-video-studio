@@ -1,49 +1,75 @@
-// Wan 2.2 image-to-video models on fal.ai. Prices are fal's listed rates when this was written (Dec 2026);
+// Wan image-to-video models on fal.ai. Prices are fal's listed rates when this was written (Dec 2026);
 // check fal.ai before relying on them.
 
-export type Resolution = "480p" | "580p" | "720p";
+export type Resolution = "480p" | "580p" | "720p" | "1080p";
 export type Aspect = "9:16" | "1:1" | "16:9" | "auto";
+
+export type Length =
+  | { kind: "fixed"; seconds: number } // model picks its own length
+  | { kind: "slider"; fps: number; max: number } // num_frames = seconds × fps + 1 (max 161 frames)
+  | { kind: "choice"; options: number[] }; // duration enum
 
 export type ModelInfo = {
   id: string; // fal endpoint id
+  family: "2.2" | "2.6";
   name: string;
   note: string;
   resolutions: Resolution[];
-  lengthControl: boolean; // true = seconds slider (num_frames)
-  fps: number;
-  price: (res: Resolution, seconds: number) => number; // USD estimate
+  length: Length;
+  sound: "none" | "toggle"; // toggle = generate_audio on/off
+  price: (res: Resolution, seconds: number, sound: boolean) => number; // USD estimate
 };
 
 export const MODELS: ModelInfo[] = [
   {
     id: "fal-ai/wan/v2.2-a14b/image-to-video/turbo",
+    family: "2.2",
     name: "Wan 2.2 Turbo",
-    note: "Fast and cheap, ~5 s clips. Best for drafts.",
+    note: "Fast and cheapest, ~5 s, no sound, max 720p. Best for drafts.",
     resolutions: ["480p", "580p", "720p"],
-    lengthControl: false,
-    fps: 16,
-    price: (r) => ({ "480p": 0.05, "580p": 0.075, "720p": 0.1 })[r],
+    length: { kind: "fixed", seconds: 5 },
+    sound: "none",
+    price: (r) => ({ "480p": 0.05, "580p": 0.075, "720p": 0.1, "1080p": 0 })[r],
   },
   {
     id: "fal-ai/wan/v2.2-a14b/image-to-video",
+    family: "2.2",
     name: "Wan 2.2 A14B",
-    note: "Best quality, choose the length. Billed per second.",
+    note: "Wan 2.2 best quality, 2–10 s, no sound, max 720p.",
     resolutions: ["480p", "580p", "720p"],
-    lengthControl: true,
-    fps: 16,
-    price: (r, s) => ({ "480p": 0.04, "580p": 0.06, "720p": 0.08 })[r] * s,
+    length: { kind: "slider", fps: 16, max: 10 },
+    sound: "none",
+    price: (r, s) => ({ "480p": 0.04, "580p": 0.06, "720p": 0.08, "1080p": 0 })[r] * s,
   },
   {
-    id: "fal-ai/wan/v2.2-5b/image-to-video",
-    name: "Wan 2.2 5B",
-    note: "Smaller model, 24 fps.",
-    resolutions: ["580p", "720p"],
-    lengthControl: true,
-    fps: 24,
-    price: () => 0.15,
+    id: "wan/v2.6/image-to-video/flash",
+    family: "2.6",
+    name: "Wan 2.6 Flash",
+    note: "1080p, 5/10/15 s, optional sound. Sound off costs half.",
+    resolutions: ["720p", "1080p"],
+    length: { kind: "choice", options: [5, 10, 15] },
+    sound: "toggle",
+    price: (r, s, snd) => (r === "1080p" ? 0.075 : 0.05) * s * (snd ? 1 : 0.5),
+  },
+  {
+    id: "wan/v2.6/image-to-video",
+    family: "2.6",
+    name: "Wan 2.6",
+    note: "Wan 2.6 full model, 1080p, 5/10/15 s. Highest quality, highest price.",
+    resolutions: ["720p", "1080p"],
+    length: { kind: "choice", options: [5, 10, 15] },
+    sound: "none",
+    price: (r, s) => (r === "1080p" ? 0.15 : 0.1) * s,
   },
 ];
 
 export function getModel(id: string): ModelInfo | undefined {
   return MODELS.find((m) => m.id === id);
+}
+
+export function lengthOf(m: ModelInfo, seconds: number): number {
+  if (m.length.kind === "fixed") return m.length.seconds;
+  if (m.length.kind === "slider") return Math.min(m.length.max, Math.max(2, Math.round(seconds)));
+  const opts = m.length.options;
+  return opts.reduce((best, o) => (Math.abs(o - seconds) < Math.abs(best - seconds) ? o : best), opts[0]);
 }

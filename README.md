@@ -1,6 +1,15 @@
 # VOLT BRX Video Studio
 
-Turn a product photo into short marketing clips with **Wan 2.2** (image-to-video), run on **fal.ai**.
+Turn a product photo into short marketing clips with **Wan 2.2** and **Wan 2.6** (image-to-video), run on **fal.ai**.
+
+| Model | Max quality | Length | Sound | fal price (Dec 2026) |
+|---|---|---|---|---|
+| Wan 2.2 Turbo | 720p | ~5 s | no | $0.05–0.10 per clip |
+| Wan 2.2 A14B | 720p | 2–10 s | no | $0.04–0.08 per second |
+| Wan 2.6 Flash | 1080p | 5 / 10 / 15 s | optional (off = half price) | $0.05 (720p) / $0.075 (1080p) per second with sound |
+| Wan 2.6 | 1080p | 5 / 10 / 15 s | — | $0.10 (720p) / $0.15 (1080p) per second |
+
+The photo is padded (never cropped) to the chosen format before upload, so 9:16 / 1:1 / 16:9 works on every model.
 Upload a shirt photo, pick shots (turntable, push-in, fabric close-up, hanger, model turn, flat lay),
 choose 9:16 / 1:1 / 16:9, and generate. Clips take about 1–5 minutes each.
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MODELS, getModel, type Aspect, type Resolution } from "@/lib/models";
+import { MODELS, getModel, lengthOf, type Aspect, type Resolution } from "@/lib/models";
 import { PRESETS, buildPrompt } from "@/lib/presets";
 
 type JobState = "uploading" | "queued" | "running" | "done" | "failed";
@@ -13,6 +13,7 @@ type Job = {
   resolution: Resolution;
   aspect: Aspect;
   seconds: number;
+  sound?: boolean;
   thumb: string; // small data URL of the product photo
   imageUrl: string; // fal storage URL (empty in demo mode)
   requestId?: string;
@@ -29,16 +30,22 @@ type Job = {
 const STORE = "vbx-video-jobs-v1";
 
 // Shrink the photo in the browser (max 1600 px, JPEG) so uploads stay under Vercel's request limit.
-async function resize(file: File, max: number, quality = 0.9): Promise<Blob> {
+// With a format picked, pad the photo (never crop) to that shape, so the whole shirt stays in frame and
+// models without an aspect setting (Wan 2.6) still make a 9:16 / 1:1 / 16:9 video.
+async function resize(file: File, max: number, quality = 0.9, aspect: Aspect = "auto"): Promise<Blob> {
   const bmp = await createImageBitmap(file);
-  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const ratio = aspect === "auto" ? bmp.width / bmp.height : ({ "9:16": 9 / 16, "1:1": 1, "16:9": 16 / 9 } as const)[aspect];
+  let cw = bmp.width, ch = bmp.height;
+  if (cw / ch < ratio) cw = Math.round(ch * ratio); else ch = Math.round(cw / ratio);
+  const scale = Math.min(1, max / Math.max(cw, ch));
   const c = document.createElement("canvas");
-  c.width = Math.round(bmp.width * scale);
-  c.height = Math.round(bmp.height * scale);
+  c.width = Math.round(cw * scale);
+  c.height = Math.round(ch * scale);
   const ctx = c.getContext("2d")!;
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, c.width, c.height);
-  ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  const w = bmp.width * scale, h = bmp.height * scale;
+  ctx.drawImage(bmp, (c.width - w) / 2, (c.height - h) / 2, w, h);
   return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("resize failed"))), "image/jpeg", quality));
 }
 const toDataUrl = (b: Blob) =>
@@ -55,6 +62,7 @@ export default function Studio({ demo }: { demo: boolean }) {
   const [resolution, setResolution] = useState<Resolution>("720p");
   const [aspect, setAspect] = useState<Aspect>("9:16");
   const [seconds, setSeconds] = useState(5);
+  const [sound, setSound] = useState(true);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -97,11 +105,9 @@ export default function Studio({ demo }: { demo: boolean }) {
     setPreview(URL.createObjectURL(f));
   };
 
-  // Wan 2.2 makes at most 161 frames: 10 s at 16 fps, 6 s at 24 fps.
-  const maxSecs = Math.floor(160 / model.fps);
-  useEffect(() => { if (seconds > maxSecs) setSeconds(maxSecs); }, [seconds, maxSecs]);
-
-  const cost = useMemo(() => picked.length * model.price(resolution, seconds), [picked, model, resolution, seconds]);
+  const secs = lengthOf(model, seconds); // the length this model will actually make
+  const withSound = model.sound === "toggle" && sound;
+  const cost = useMemo(() => picked.length * model.price(resolution, secs, withSound), [picked, model, resolution, secs, withSound]);
 
   async function submit(base: Omit<Job, "id" | "state" | "createdAt">, seed?: number) {
     const id = Math.random().toString(36).slice(2);
@@ -109,7 +115,7 @@ export default function Studio({ demo }: { demo: boolean }) {
     const r = await fetch("/api/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ imageUrl: base.imageUrl || "demo", prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, seed }),
+      body: JSON.stringify({ imageUrl: base.imageUrl || "demo", prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, sound: base.sound, seed }),
     });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
@@ -120,8 +126,8 @@ export default function Studio({ demo }: { demo: boolean }) {
     if (!file || !picked.length) return;
     setBusy(true); setError("");
     try {
-      const blob = await resize(file, 1600);
-      const thumb = await toDataUrl(await resize(file, 360, 0.8));
+      const blob = await resize(file, 1600, 0.9, aspect);
+      const thumb = await toDataUrl(await resize(file, 360, 0.8, aspect));
       const fd = new FormData();
       fd.append("file", blob, "product.jpg");
       const up = await fetch("/api/upload", { method: "POST", body: fd });
@@ -130,7 +136,7 @@ export default function Studio({ demo }: { demo: boolean }) {
       const imageUrl = u.demo ? "" : u.url; // demo: don't keep the big data URL
       for (const pid of picked) {
         const preset = PRESETS.find((p) => p.id === pid)!;
-        await submit({ presetName: preset.name, prompt: buildPrompt(preset, product, extra), model: modelId, resolution, aspect, seconds, thumb, imageUrl });
+        await submit({ presetName: preset.name, prompt: buildPrompt(preset, product, extra), model: modelId, resolution, aspect, seconds: secs, sound: withSound, thumb, imageUrl });
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -145,7 +151,7 @@ export default function Studio({ demo }: { demo: boolean }) {
     <main className="wrap">
       <header className="head">
         <h1><b>VOLT BRX</b> Video Studio</h1>
-        <span className="tag">Wan 2.2 · fal.ai</span>
+        <span className="tag">Wan 2.2 + 2.6 · fal.ai</span>
         {demo && <span className="tag tag--demo">Demo mode: add FAL_KEY for real videos</span>}
       </header>
 
@@ -207,10 +213,25 @@ export default function Studio({ demo }: { demo: boolean }) {
               </select>
             </label>
           </div>
-          {model.lengthControl && (
+          {model.length.kind === "slider" && (
             <label className="field">
-              <span>Length: {seconds} s</span>
-              <input type="range" min={2} max={maxSecs} step={1} value={Math.min(seconds, maxSecs)} onChange={(e) => setSeconds(Number(e.target.value))} />
+              <span>Length: {secs} s</span>
+              <input type="range" min={2} max={model.length.max} step={1} value={secs} onChange={(e) => setSeconds(Number(e.target.value))} />
+            </label>
+          )}
+          {model.length.kind === "choice" && (
+            <label className="field">
+              <span>Length</span>
+              <select value={secs} onChange={(e) => setSeconds(Number(e.target.value))}>
+                {model.length.options.map((o) => <option key={o} value={o}>{o} seconds</option>)}
+              </select>
+            </label>
+          )}
+          {model.length.kind === "fixed" && <p className="note" style={{ marginTop: 0 }}>Length: about {model.length.seconds} s</p>}
+          {model.sound === "toggle" && (
+            <label className="field check">
+              <input type="checkbox" checked={sound} onChange={(e) => setSound(e.target.checked)} />
+              <span>Generate sound (music / ambience). Off = half price.</span>
             </label>
           )}
 
@@ -238,7 +259,7 @@ export default function Studio({ demo }: { demo: boolean }) {
                 </div>
                 <div className="job__body">
                   <b>{j.presetName}</b>
-                  <span className="job__meta">{getModel(j.model)?.name} · {j.resolution} · {j.aspect}{getModel(j.model)?.lengthControl ? ` · ${j.seconds}s` : ""}{j.seed != null ? ` · seed ${j.seed}` : ""}</span>
+                  <span className="job__meta">{getModel(j.model)?.name} · {j.resolution} · {j.aspect}{` · ${j.seconds}s`}{j.sound ? " · sound" : ""}{j.seed != null ? ` · seed ${j.seed}` : ""}</span>
                   {j.error && <span className="err" style={{ marginTop: 0 }}>{j.error}</span>}
                   <div className="job__actions">
                     {j.videoUrl && <a className="link" href={j.videoUrl} target="_blank" rel="noreferrer">Open / download</a>}
