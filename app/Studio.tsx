@@ -348,7 +348,21 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
 
       <div className="grid">
         <section className="panel">
-          <h2>1 · Your prompt</h2>
+          <h2>1 · {isImage ? "Photo to edit" : nsfw ? "Start image" : "Product photo"} <small className="opt">optional</small></h2>
+          <div
+            className={`drop${over ? " is-over" : ""}`}
+            onClick={() => inputRef.current?.click()}
+            onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+            onDragLeave={() => setOver(false)}
+            onDrop={(e) => { e.preventDefault(); setOver(false); onFile(e.dataTransfer.files[0]); }}
+          >
+            {preview ? <img src={preview} alt="Start image" /> : <div>Drop {nsfw ? "a start image" : "a product photo"} here<br /><small>or click to choose · JPG / PNG / WebP</small></div>}
+          </div>
+          <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
+          {preview && <button className="link" style={{ marginTop: 8 }} onClick={() => { setFile(null); setPreview(""); if (inputRef.current) inputRef.current.value = ""; }}>Remove photo</button>}
+          <p className="note">{isImage ? (file ? "Your prompt says what to change in this photo." : "No photo = a new image from your prompt alone.") : nsfw ? (file ? "The video starts from this image." : "No image = made from your prompt alone.") : file ? "The video starts from this photo, so your real print shows." : "No photo = the model invents the shirt from your words (your real logo won't appear)."}</p>
+
+          <h2 style={{ marginTop: 18 }}>2 · Your prompt</h2>
           <label className="field">
             <span>{nsfw ? "Your idea: who, where, what they're wearing" : isImage ? (file ? "What should change in the photo?" : "Describe the image: subject, setting, light, style") : "Describe the video: what moves, the camera, the light, the setting"}</span>
             <textarea style={{ minHeight: nsfw ? 80 : 110 }} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder={nsfw ? "e.g. A 25-year-old woman with long dark hair in a sunny bedroom, wearing a white t-shirt and jeans, soft window light. Then pick a quick action below." : isImage ? (file ? "e.g. Put this shirt on a model walking downtown at golden hour; keep the print exactly the same." : "e.g. Flat lay of a black oversized tee with a pink and teal lightning bolt graphic on light concrete, soft daylight.") : "e.g. Camera slowly orbits the shirt on a mannequin in a dark studio, neon pink and teal rim light, light smoke drifting. The logo and print stay sharp and unchanged."} />
@@ -420,20 +434,6 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
               )}
             </div>
           )}
-
-          <h2 style={{ marginTop: 18 }}>2 · {isImage ? "Photo to edit" : nsfw ? "Start image" : "Product photo"} <small className="opt">optional</small></h2>
-          <div
-            className={`drop${over ? " is-over" : ""}`}
-            onClick={() => inputRef.current?.click()}
-            onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-            onDragLeave={() => setOver(false)}
-            onDrop={(e) => { e.preventDefault(); setOver(false); onFile(e.dataTransfer.files[0]); }}
-          >
-            {preview ? <img src={preview} alt="Start image" /> : <div>Drop {nsfw ? "a start image" : "a product photo"} here<br /><small>or click to choose · JPG / PNG / WebP</small></div>}
-          </div>
-          <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
-          {preview && <button className="link" style={{ marginTop: 8 }} onClick={() => { setFile(null); setPreview(""); if (inputRef.current) inputRef.current.value = ""; }}>Remove photo</button>}
-          <p className="note">{isImage ? (file ? "Your prompt says what to change in this photo." : "No photo = a new image from your prompt alone.") : nsfw ? (file ? "The video starts from this image." : "No image = made from your prompt alone.") : file ? "The video starts from this photo, so your real print shows." : "No photo = the model invents the shirt from your words (your real logo won't appear)."}</p>
 
           {!nsfw && !isImage && <>
           <h2 style={{ marginTop: 18 }}>3 · Shot styles <small className="opt">optional</small></h2>
