@@ -71,7 +71,7 @@ async function runpodJob(b: Body) {
   if (image && image.length > 7_000_000) return Response.json({ error: "Photo too large" }, { status: 413 });
   const loras = resolveLoras(b.loras, "video");
   const prompt = withTriggers(b.prompt.slice(0, 2000), loras);
-  const full = b.model === "runpod/wan22-full";
+  const full = b.model === "runpod/wan22-full" && process.env.WAN_FULL === "1";
   if (full && !image) return Response.json({ error: "Wan 2.2 full needs a start image" }, { status: 400 });
   const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(2, Math.max(0, v)) : d);
   const input = full

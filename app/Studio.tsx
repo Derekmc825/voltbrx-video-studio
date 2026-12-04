@@ -72,7 +72,7 @@ async function resize(file: File, max: number, quality = 0.9, aspect: Aspect = "
 const toDataUrl = (b: Blob) =>
   new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsDataURL(b); });
 
-export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets = [], smoothReady = false }: { demo: boolean; nsfwReady: boolean; loras?: PublicLora[]; presets?: Preset[]; smoothReady?: boolean }) {
+export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets = [], smoothReady = false, fullReady = false }: { demo: boolean; nsfwReady: boolean; loras?: PublicLora[]; presets?: Preset[]; smoothReady?: boolean; fullReady?: boolean }) {
   const [loraOn, setLoraOn] = useState<Record<string, number>>({}); // id -> strength, for the LoRAs switched on
   const [smooth, setSmooth] = useState(true);
   const [nsfwModelId, setNsfwModelId] = useState(RUNPOD_MODEL.id);
@@ -102,7 +102,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
 
   const backend = nsfw ? "runpod" : "fal";
   const demo = nsfw ? !nsfwReady : falDemo;
-  const model = nsfw ? getModel(nsfwModelId) ?? RUNPOD_MODEL : getModel(modelId) ?? MODELS[0];
+  const model = nsfw ? (fullReady ? getModel(nsfwModelId) : undefined) ?? RUNPOD_MODEL : getModel(modelId) ?? MODELS[0];
   const fullModel = nsfw && model.id === "runpod/wan22-full";
   useEffect(() => {
     try { setLoraOn(JSON.parse(localStorage.getItem(LORAS) || "{}")); } catch {}
@@ -352,7 +352,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
             <span>Model</span>
             {nsfw ? (
               <select value={model.id} onChange={(e) => setNsfwModelId(e.target.value)}>
-                {RUNPOD_MODELS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                {RUNPOD_MODELS.filter((m) => fullReady || m.id !== "runpod/wan22-full").map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
             ) : (
               <select value={modelId} onChange={(e) => setModelId(e.target.value)}>
@@ -410,7 +410,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                   if (!p) return;
                   saveLoras(Object.fromEntries(p.loras.filter((l) => loras.some((x) => x.id === l.id)).slice(0, 3).map((l) => [l.id, l.strength])));
                   if (p.prompt && !extra.trim()) setExtra(p.prompt);
-                  if (p.model) { setNsfwModelId(p.model); setMedia("video"); }
+                  if (p.model && fullReady) { setNsfwModelId(p.model); setMedia("video"); }
                   setAccel({ high: p.accelHigh ?? 0.5, low: p.accelLow ?? 1 });
                 }}>
                   <option value="">Load a preset…</option>
