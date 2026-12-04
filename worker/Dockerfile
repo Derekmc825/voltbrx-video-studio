@@ -5,6 +5,8 @@
 FROM runpod/worker-comfyui:5.10.0-base
 
 RUN comfy-node-install comfyui-frame-interpolation comfyui-kjnodes
+# ColorMatch (KJNodes) needs this package; it is not pulled in by the node install.
+RUN uv pip install color-matcher || pip install color-matcher
 
 # Bake the RIFE 4.7 weights in so cold starts don't download them (~20 MB). If the path guess fails,
 # the node downloads them itself on first use.
