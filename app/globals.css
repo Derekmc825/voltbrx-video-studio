@@ -108,3 +108,6 @@ textarea { min-height: 64px; resize: vertical; }
 .chip.is-off { opacity: .4; }
 .chip button:disabled { cursor: not-allowed; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Sequence run: combine bar */
+.runbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--accent); border-radius: var(--radius); font-size: 13px; }

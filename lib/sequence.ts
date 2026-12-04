@@ -3,8 +3,8 @@
 // result ("... is gone and does not come back"), which stops Wan from putting clothes back on.
 import { wornBottom, wornTop, type Body } from "@/lib/body";
 
-export type Outfit = { top: string; bottoms: string; pose: string; sunglasses: boolean; finale: string; then: string };
-export const DEFAULT_OUTFIT: Outfit = { top: "t-shirt", bottoms: "jeans", pose: "standing", sunglasses: false, finale: "turn", then: "" };
+export type Outfit = { top: string; bottoms: string; pose: string; sunglasses: boolean; finale: string; then: string; pauses: boolean };
+export const DEFAULT_OUTFIT: Outfit = { top: "t-shirt", bottoms: "jeans", pose: "standing", sunglasses: false, finale: "turn", then: "", pauses: true };
 
 export const TOPS: [string, string][] = [["t-shirt", "T-shirt"], ["tank top", "Tank top"], ["crop top", "Crop top"], ["button-up shirt", "Button-up shirt"], ["sweatshirt", "Sweatshirt / hoodie"], ["zip-up jacket", "Zip jacket"], ["dress", "Dress (one piece)"]];
 export const BOTTOMS: [string, string][] = [["jeans", "Jeans / pants"], ["shorts", "Shorts"], ["leggings", "Leggings"], ["skirt", "Skirt"], ["sweatpants", "Sweatpants"]];
@@ -40,6 +40,35 @@ export function nextStage(n: number, o: Outfit, b: Body): number | null {
 // Which underwear is still on at a stage (so the Body & look sentence doesn't describe removed items).
 export function stillWearing(n: number): { top: boolean; bottom: boolean } {
   return { top: n < 3, bottom: n < 4 };
+}
+
+// What she has on after stage n (for the 3 s pause clips).
+export function stateAfter(n: number, o: Outfit, b: Body): string {
+  const noArt = (x: string) => x.replace(/^(a|an) /, "");
+  const top = o.top || "top", bottoms = o.bottoms || "pants";
+  const bra = noArt(wornTop(b)), panties = noArt(wornBottom(b));
+  const dress = top === "dress";
+  if (n === 0) return dress ? `fully clothed in her ${top}` : `fully clothed in her ${top} and ${bottoms}`;
+  if (n === 1) {
+    if (dress) return [bra, panties].filter(Boolean).length ? `in her ${[bra, panties].filter(Boolean).join(" and ")}` : "fully naked";
+    return bra ? `in her ${bra} and ${bottoms}` : `topless, still wearing her ${bottoms}`;
+  }
+  if (n === 2) {
+    const up = bra ? `her ${bra}` : "nothing on top";
+    return panties ? `in ${up} and her ${panties}` : bra ? `in her ${bra}, bare from the waist down` : "fully naked";
+  }
+  if (n === 3) return panties ? `topless, wearing only her ${panties}` : "fully naked";
+  return "fully naked";
+}
+
+// 3 s pause after a stage: same state, subtle movement only, nothing taken off or put on.
+export function holdAction(n: number, o: Outfit, b: Body): { action: string; loras: { id: string; strength: number }[]; seconds: number } {
+  const st = stateAfter(n, o, b);
+  return {
+    action: `She stays exactly as she is now, ${st}, with only subtle natural movements: breathing, shifting her weight, a small glance at the camera, touching her hair. She does not take anything off and does not put anything back on; nothing about her clothing changes. ${CAM} ${REAL}`,
+    loras: stageAction(n, o, b).loras,
+    seconds: 3,
+  };
 }
 
 export function stageAction(n: number, o: Outfit, b: Body): { action: string; loras: { id: string; strength: number }[]; seconds: number } {
