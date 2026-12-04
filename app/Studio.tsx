@@ -42,6 +42,7 @@ type Job = {
   error?: string;
   demo?: boolean;
   createdAt: number;
+  finishedAt?: number; // when it came back done or failed (checked every 5 s)
 };
 
 const STORE = "vbx-video-jobs-v1";
@@ -143,6 +144,16 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     try { localStorage.setItem(STORE, JSON.stringify(keep)); } catch {}
   }, [jobs]);
 
+  // Live clock for the "running 0:42" timer on unfinished jobs.
+  const [now, setNow] = useState(() => Date.now());
+  const anyRunning = jobs.some((j) => j.state === "queued" || j.state === "running");
+  useEffect(() => {
+    if (!anyRunning) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [anyRunning]);
+  const clock = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return s >= 60 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`; };
+
   const patch = useCallback((id: string, p: Partial<Job>) => setJobs((js) => js.map((j) => (j.id === id ? { ...j, ...p } : j))), []);
 
   // Poll unfinished jobs every 5 s.
@@ -152,8 +163,8 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
         try {
           const r = await fetch("/api/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requestId: j.requestId, statusUrl: j.statusUrl, responseUrl: j.responseUrl, backend: j.backend }) });
           const s = await r.json();
-          if (s.state === "done") patch(j.id, { state: "done", videoUrl: s.videoUrl, images: s.images, seed: s.seed ?? j.seed, demo: s.demo, kind: s.kind, cost: s.cost, gpuSeconds: s.seconds });
-          else if (s.state === "failed") patch(j.id, { state: "failed", error: typeof s.error === "string" ? s.error : JSON.stringify(s.error ?? "Failed").slice(0, 300) });
+          if (s.state === "done") patch(j.id, { finishedAt: Date.now(), state: "done", videoUrl: s.videoUrl, images: s.images, seed: s.seed ?? j.seed, demo: s.demo, kind: s.kind, cost: s.cost, gpuSeconds: s.seconds });
+          else if (s.state === "failed") patch(j.id, { finishedAt: Date.now(), state: "failed", error: typeof s.error === "string" ? s.error : JSON.stringify(s.error ?? "Failed").slice(0, 300) });
           else if (s.state !== j.state) patch(j.id, { state: s.state });
         } catch {}
       });
@@ -184,7 +195,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
 
   async function submitImage(base: Omit<Job, "id" | "state" | "createdAt">, imageData?: string) {
     const id = Math.random().toString(36).slice(2);
-    setJobs((js) => [{ ...base, id, state: "queued", createdAt: Date.now() }, ...js]);
+    setJobs((js) => [{ ...base, finishedAt: undefined, id, state: "queued", createdAt: Date.now() }, ...js]);
     const r = await fetch("/api/image", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -209,7 +220,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
 
   async function submit(base: Omit<Job, "id" | "state" | "createdAt">, seed?: number, imageData?: string) {
     const id = Math.random().toString(36).slice(2);
-    setJobs((js) => [{ ...base, id, state: "queued", createdAt: Date.now() }, ...js]);
+    setJobs((js) => [{ ...base, finishedAt: undefined, id, state: "queued", createdAt: Date.now() }, ...js]);
     const r = await fetch("/api/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -530,11 +541,12 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                     )
                   )}
                   {(j.state === "queued" || j.state === "running") && <span className="spin" />}
-                  <span className="job__state" data-s={j.state}>{j.state === "done" && j.demo ? "demo" : j.state}</span>
+                  <span className="job__state" data-s={j.state}>{j.state === "done" && j.demo ? "demo" : j.state}{(j.state === "queued" || j.state === "running") ? ` · ${clock(now - j.createdAt)}` : ""}</span>
                 </div>
                 <div className="job__body">
                   <b>{j.presetName}</b>
                   <span className="job__meta">{j.media === "image" ? `${getImageModel(j.model)?.name} · ${j.aspect} · ${j.count ?? 1} image${(j.count ?? 1) === 1 ? "" : "s"}` : `${getModel(j.model)?.name} · ${j.resolution} · ${j.aspect} · ${j.seconds}s`}{j.sound ? " · sound" : ""}{j.smooth ? " · 32 fps" : ""}{j.loraNames?.length ? ` · ${j.loraNames.join(" + ")}` : ""}{j.t2v ? " · no photo" : ""}{j.media === "image" && !j.t2v ? " · edit" : ""}{j.seed != null ? ` · seed ${j.seed}` : ""}{j.cost != null ? ` · $${j.cost.toFixed(3)}` : ""}{j.gpuSeconds != null ? ` · ${Math.round(j.gpuSeconds)}s GPU` : ""}</span>
+                  {j.finishedAt && <span className="job__took">{j.state === "failed" ? "Failed after" : "Took"} {clock(j.finishedAt - j.createdAt)}{j.gpuSeconds != null ? ` (GPU ${clock(j.gpuSeconds * 1000)}, the rest was queue / start-up)` : ""}</span>}
                   {j.error && <span className="err" style={{ marginTop: 0 }}>{j.error}</span>}
                   <div className="job__actions">
                     {j.videoUrl && (j.videoUrl.startsWith("data:")
