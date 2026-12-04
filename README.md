@@ -65,3 +65,11 @@ never minors or anyone who looks underage, and no real, identifiable people with
   They arrive inside the page and are **not kept after reload** — download the ones you keep.
 - The first clip after a pause waits for the GPU to start and load the model (cold start), so it's slower and costs a bit more.
 - A start image is optional; without one the clip is made from the prompt alone.
+
+## Images (Video / Image switch)
+- **SFW (fal.ai):** Seedream 4, Nano Banana, FLUX dev. Prompt only = text to image; with a photo = edit
+  (Seedream / Nano Banana follow instructions; FLUX restyles with a "how much to change" slider). 1–4 images, ~$0.03–0.04 each.
+- **NSFW (RunPod):** your Wan 2.2 text-to-video checkpoint makes single frames (PNG). With a photo it re-samples it
+  with the strength slider. Cost = GPU seconds (first image after a pause includes model loading, ~70 s).
+- **Animate this** on any image loads it as the start image in Video mode.
+- Known issue: a worker's ComfyUI crashed once mid-job; jobs then fail fast until RunPod retires the worker (~3 min idle).

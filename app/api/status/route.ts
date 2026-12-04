@@ -24,7 +24,9 @@ export async function POST(req: Request) {
   if (st.status === "IN_PROGRESS") return Response.json({ state: "running" });
 
   const r = await falFetch(responseUrl, { method: "GET" });
-  const out = r.body as { video?: { url?: string }; seed?: number; detail?: unknown };
+  const out = r.body as { video?: { url?: string }; images?: { url?: string }[]; seed?: number; detail?: unknown };
+  const imgs = (out?.images || []).map((i) => i.url).filter(Boolean) as string[];
+  if (r.ok && imgs.length) return Response.json({ state: "done", images: imgs, seed: out.seed });
   if (!r.ok || !out?.video?.url) {
     console.error(`[status] ${requestId} failed (${r.status}):`, JSON.stringify(out?.detail ?? r.body).slice(0, 800));
     return Response.json({ state: "failed", error: out?.detail ?? r.body });
@@ -52,7 +54,8 @@ async function runpodStatus(id: string) {
   const seconds = st.executionTime ? st.executionTime / 1000 : undefined;
   const rate = Number(process.env.RUNPOD_USD_PER_SEC || 0);
   const cost = seconds && rate ? Math.round(seconds * rate * 1000) / 1000 : undefined;
-  const img = st.output?.images?.[0];
+  const all = (st.output?.images || []).filter((i) => i.data);
+  const img = all[0];
   if (st.status !== "COMPLETED" || !img?.data) {
     const err = st.error ?? st.output?.error ?? st.output?.details ?? st.output?.errors ?? st.status;
     console.error(`[status] runpod ${id} failed:`, JSON.stringify(err).slice(0, 800));
@@ -60,6 +63,11 @@ async function runpodStatus(id: string) {
   }
   const ext = (img.filename || "").split(".").pop()?.toLowerCase();
   const mime = ext === "mp4" ? "video/mp4" : ext === "webm" ? "video/webm" : ext === "gif" ? "image/gif" : ext === "png" ? "image/png" : "image/webp";
-  const videoUrl = img.type === "s3_url" ? img.data : `data:${mime};base64,${img.data}`;
+  const toUrl = (i: RpImage, mt: string) => (i.type === "s3_url" ? i.data! : `data:${mt};base64,${i.data}`);
+  // Stills (PNG from SaveImage) come back as a list; clips come back as one animated WebP / MP4.
+  if (ext === "png" || ext === "jpg" || ext === "jpeg") {
+    return Response.json({ state: "done", images: all.map((i) => toUrl(i, ext === "png" ? "image/png" : "image/jpeg")), seconds, cost });
+  }
+  const videoUrl = toUrl(img, mime);
   return Response.json({ state: "done", videoUrl, kind: mime.startsWith("video/") ? "video" : "image", seconds, cost });
 }

@@ -68,3 +68,35 @@ export function wanAioWorkflow(o: { prompt: string; negative: string; seed: numb
   }
   return { workflow: wf, images: o.image ? [{ name: "input.png", image: o.image }] : undefined };
 }
+
+// Stills from the Wan 2.2 text-to-video checkpoint: a 1-frame "video". With a photo: encode it and re-sample
+// with `strength` (0.1 = small touch-ups, 1 = ignore the photo). Output: PNG via SaveImage.
+export function wanImageWorkflow(o: { prompt: string; negative: string; seed: number; width: number; height: number; count: number; strength: number; image?: string }) {
+  const ckpt = process.env.WAN_AIO_CKPT_T2V || process.env.WAN_AIO_CKPT || "wan2.2-aio.safetensors";
+  const n = Math.min(4, Math.max(1, o.count));
+  const wf: Record<string, { class_type: string; inputs: Record<string, unknown> }> = {
+    "1": { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: ckpt } },
+    "2": { class_type: "CLIPTextEncode", inputs: { text: o.prompt, clip: ["1", 1] } },
+    "3": { class_type: "CLIPTextEncode", inputs: { text: o.negative, clip: ["1", 1] } },
+    "6": {
+      class_type: "KSampler",
+      inputs: {
+        model: ["1", 0], positive: ["2", 0], negative: ["3", 0], latent_image: ["12", 0], seed: o.seed,
+        steps: Number(process.env.COMFY_STEPS || 4), cfg: Number(process.env.COMFY_CFG || 1),
+        sampler_name: process.env.COMFY_SAMPLER || "euler_ancestral", scheduler: process.env.COMFY_SCHEDULER || "beta",
+        denoise: o.image ? Math.min(1, Math.max(0.05, o.strength)) : 1,
+      },
+    },
+    "7": { class_type: "VAEDecode", inputs: { samples: ["6", 0], vae: ["1", 2] } },
+    "8": { class_type: "SaveImage", inputs: { images: ["7", 0], filename_prefix: "lab-img" } },
+  };
+  if (o.image) {
+    wf["4"] = { class_type: "LoadImage", inputs: { image: "input.png" } };
+    wf["10"] = { class_type: "ImageScale", inputs: { image: ["4", 0], upscale_method: "lanczos", width: o.width, height: o.height, crop: "center" } };
+    wf["11"] = { class_type: "VAEEncode", inputs: { pixels: ["10", 0], vae: ["1", 2] } };
+    wf["12"] = { class_type: "RepeatLatentBatch", inputs: { samples: ["11", 0], amount: n } };
+  } else {
+    wf["12"] = { class_type: "EmptyHunyuanLatentVideo", inputs: { width: o.width, height: o.height, length: 1, batch_size: n } };
+  }
+  return { workflow: wf, images: o.image ? [{ name: "input.png", image: o.image }] : undefined };
+}
