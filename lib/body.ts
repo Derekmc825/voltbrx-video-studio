@@ -6,6 +6,14 @@ export type BodyField = { id: string; label: string; group: string; options: [va
 const o = (...labels: string[]): [string, string][] => labels.map((l) => [l.toLowerCase(), l]);
 
 export const BODY_FIELDS: BodyField[] = [
+  { id: "location", label: "Location", group: "Scene", options: [
+    ["outdoors in nature", "Outdoors (nature)"], ["on a sunny beach", "Beach"], ["by a backyard pool", "Pool"], ["in a forest clearing", "Forest / hiking trail"],
+    ["on a city rooftop", "Rooftop / city"], ["in a photo studio with a plain backdrop", "Studio"], ["in a cozy bedroom", "Bedroom"], ["in a living room at home", "Living room / home"],
+    ["in a bathroom", "Bathroom"], ["in a glass shower", "Shower"], ["in a kitchen", "Kitchen"], ["in a hotel room", "Hotel room"],
+    ["in the back seat of a car", "Car"], ["in an office", "Office"], ["in a gym", "Gym"], ["in a sauna", "Sauna"]] },
+  { id: "light", label: "Lighting", group: "Scene", options: [
+    ["natural daylight", "Daylight"], ["warm golden hour sunlight", "Golden hour"], ["soft window light", "Soft window light"], ["dim warm lamp light", "Dim / lamp"],
+    ["night, moody low light", "Night"], ["neon lights", "Neon"], ["bright professional studio lighting", "Studio lights"], ["candlelight", "Candlelight"], ["harsh phone camera flash", "Phone flash"]] },
   { id: "age", label: "Age", group: "Person", options: [["18-22", "18–22"], ["mid 20s", "Mid 20s"], ["30s", "30s"], ["40s", "40s"], ["50s", "50s"], ["60s", "60s+"]] },
   { id: "ethnicity", label: "Ethnicity", group: "Person", options: o("White", "Black", "Latina", "East Asian", "South Asian", "Southeast Asian", "Middle Eastern", "Mixed") },
   { id: "complexion", label: "Complexion", group: "Person", options: o("Pale", "Fair", "Natural", "Tan", "Olive", "Dark") },
@@ -41,6 +49,15 @@ const AGE: Record<string, string> = {
 };
 
 // Builds the description sentence from the picks ("" when nothing is picked).
+// Scene sentence. With a start image and no location/lighting picked, tell the model to keep the image's setting,
+// so wording like "photoshoot" doesn't pull it into a studio.
+export function describeScene(b: Body, hasImage: boolean): string {
+  const loc = (b.location || "").trim();
+  const light = (b.light || "").trim();
+  if (loc || light) return `Setting: ${[loc ? `she is ${loc}` : "", light ? `lit by ${light}` : ""].filter(Boolean).join(", ")}.`;
+  return hasImage ? "Keep the same location, background and lighting as the first frame." : "";
+}
+
 export function describeBody(b: Body): string {
   const g = (k: string) => (b[k] || "").trim();
   const parts: string[] = [];

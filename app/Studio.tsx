@@ -5,7 +5,7 @@ import { MODELS, RUNPOD_MODEL, RUNPOD_MODELS, getModel, runpodEstimate, lengthOf
 import { PRESETS, buildPrompt } from "@/lib/presets";
 import { IMAGE_MODELS, RUNPOD_IMAGE_MODEL, getImageModel } from "@/lib/imageModels";
 import type { Preset, PublicLora } from "@/lib/loras";
-import { BODY_FIELDS, describeBody, type Body } from "@/lib/body";
+import { BODY_FIELDS, describeBody, describeScene, type Body } from "@/lib/body";
 
 type JobState = "uploading" | "queued" | "running" | "done" | "failed";
 type Job = {
@@ -189,7 +189,9 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   // Your prompt alone makes one video; each picked shot style makes one video (with your prompt added).
   // NSFW: your idea + the quick action's wording. SFW: your prompt as typed.
   const bodyText = nsfw ? describeBody(body) : "";
-  const fullPrompt = nsfw ? [extra.trim(), bodyText, action.trim()].filter(Boolean).join(" ") : extra.trim();
+  const sceneText = nsfw ? describeScene(body, !!file) : "";
+  // Order: your idea, body & look, action wording, then the scene (last, so it wins over anything in the action).
+  const fullPrompt = nsfw ? [extra.trim(), bodyText, action.trim(), sceneText].filter(Boolean).join(" ") : extra.trim();
   const count = isImage ? (fullPrompt ? 1 : 0) : picked.length || (fullPrompt ? 1 : 0);
   const cost = useMemo(() => (isImage ? imgModel.price(imgCount) : count * model.price(resolution, secs, withSound)), [isImage, imgModel, imgCount, count, model, resolution, secs, withSound]);
   const needsPhoto = !isImage && !file && !model.t2vId;
@@ -334,7 +336,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
 
           {nsfw && (
             <details className="body" open={Object.values(body).some(Boolean) || undefined}>
-              <summary>Body &amp; look <small className="opt">optional · "Any" = from the start image or your idea</small></summary>
+              <summary>Scene, body &amp; look <small className="opt">optional · "Any" / "Match start image" = taken from the image or your idea</small></summary>
               {[...new Set(BODY_FIELDS.map((f) => f.group))].map((g) => (
                 <div key={g} className="body__group">
                   <small>{g}</small>
@@ -344,7 +346,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                         <label key={f.id} className="body__f">
                           <span>{f.label}</span>
                           <select value={body[f.id] || ""} onChange={(e) => setBody({ ...body, [f.id]: e.target.value })}>
-                            <option value="">Any</option>
+                            <option value="">{f.group === "Scene" ? "Match start image" : "Any"}</option>
                             {f.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                           </select>
                         </label>
@@ -359,9 +361,9 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                   </div>
                 </div>
               ))}
-              {bodyText ? (
+              {bodyText || sceneText ? (
                 <>
-                  <p className="body__preview">{bodyText}</p>
+                  <p className="body__preview">{[bodyText, sceneText].filter(Boolean).join(" ")}</p>
                   <button type="button" className="link" onClick={() => setBody({})}>Reset all to Any</button>
                 </>
               ) : <p className="note" style={{ marginTop: 4 }}>Pick anything above; it's added to the prompt as one description.</p>}
