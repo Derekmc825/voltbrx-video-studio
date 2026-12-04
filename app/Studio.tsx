@@ -6,6 +6,7 @@ import { PRESETS, buildPrompt } from "@/lib/presets";
 import { IMAGE_MODELS, RUNPOD_IMAGE_MODEL, getImageModel } from "@/lib/imageModels";
 import type { Preset, PublicLora } from "@/lib/loras";
 import { BODY_FIELDS, describeBody, describeScene, wornBottom, wornTop, type Body } from "@/lib/body";
+import { expandPlan, itemLabel, stepAction, type PlanItem, type Step } from "@/lib/plan";
 import { BOTTOMS, DEFAULT_OUTFIT, FINALES, POSES, TOPS, holdAction, nextStage, stageAction, stages, stillWearing, type Outfit } from "@/lib/sequence";
 
 type JobState = "uploading" | "queued" | "running" | "done" | "failed";
@@ -34,6 +35,7 @@ type Job = {
   stage?: number; // undress sequence stage this clip was made for
   hold?: boolean; // the 3 s pause clip after that stage
   run?: string; // sequence run id: clips of one run can be combined into one video
+  planIdx?: number; // step of the plan this clip was made for
   accelHigh?: number; // full Wan 2.2: lightx2v strengths
   accelLow?: number;
   thumb: string; // small data URL of the product photo
@@ -95,6 +97,17 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const [seqStage, setSeqStage] = useState<number | null>(null);
   const [seqHold, setSeqHold] = useState(false); // loaded stage is its 3 s pause clip
   const [seqRun, setSeqRun] = useState(""); // groups the clips of one sequence run
+  // Plan: an ordered list of actions. "Start plan" expands it into steps (with pauses + transitions) that Continue walks through.
+  const [plan, setPlanState] = useState<PlanItem[]>([]);
+  const setPlan = (p: PlanItem[]) => { setPlanState(p); localStorage.setItem("vbx-plan", JSON.stringify(p)); };
+  useEffect(() => { try { setPlanState(JSON.parse(localStorage.getItem("vbx-plan") || "[]")); } catch {} }, []);
+  const [planSteps, setPlanSteps] = useState<Step[]>([]); // the running plan
+  const [planIdx, setPlanIdx] = useState<number | null>(null); // step loaded now
+  const [stepWear, setStepWear] = useState<{ top: boolean; bottom: boolean } | null>(null);
+  // Guided setup pop-up
+  const [wiz, setWiz] = useState<number | null>(null);
+  const [goal, setGoal] = useState<"clip" | "undress" | "plan">("undress");
+  const [wizPick, setWizPick] = useState("");
   const [accel, setAccel] = useState<{ high: number; low: number }>({ high: 0.5, low: 1 });
   const [nsfw, setNsfw] = useState(false);
   const [media, setMediaState] = useState<"video" | "image">("video");
@@ -199,7 +212,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const withSound = model.sound === "toggle" && sound;
   // Your prompt alone makes one video; each picked shot style makes one video (with your prompt added).
   // NSFW: your idea + the quick action's wording. SFW: your prompt as typed.
-  const bodyText = nsfw ? describeBody(body, seqStage != null ? stillWearing(seqStage) : undefined) : "";
+  const bodyText = nsfw ? describeBody(body, stepWear ?? (seqStage != null ? stillWearing(seqStage) : undefined)) : "";
   const sceneText = nsfw ? describeScene(body, !!file) : "";
   // Order: your idea, body & look, action wording, then the scene (last, so it wins over anything in the action).
   const fullPrompt = nsfw ? [extra.trim(), bodyText, action.trim(), sceneText].filter(Boolean).join(" ") : extra.trim();
@@ -225,7 +238,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   }
 
   // "Continue from last frame": the clip's final frame becomes the start image, so step-by-step actions chain smoothly.
-  async function continueFrom(url: string, stage?: number, hold?: boolean, run?: string) {
+  async function continueFrom(url: string, stage?: number, hold?: boolean, run?: string, pIdx?: number) {
     try {
       const v = document.createElement("video");
       v.muted = true; v.playsInline = true; v.crossOrigin = "anonymous"; v.preload = "auto"; v.src = url;
@@ -239,15 +252,18 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
       onFile(new File([blob], "last-frame.png", { type: "image/png" }));
       setMedia("video");
       // Undress sequence: load the next stage, or after the last one, the "Then…" choice.
-      // Order: stage -> its 3 s pause (if on) -> next stage -> ... -> finale -> pause -> "Then…".
+      // Plan clip: load the plan's next step (same run, so Combine joins them all).
+      if (pIdx != null && run && run === seqRun && planSteps.length) {
+        if (pIdx + 1 < planSteps.length) loadStep(pIdx + 1, planSteps, run);
+        else { endPlan(); setActivePreset(""); setAction(""); setSeqStage(null); setSeqHold(false); }
+        return;
+      }
+      // One-off undress stage: stage -> its 3 s pause (if on) -> next stage -> ... -> finale -> pause.
       if (stage != null) {
         if (!hold && outfit.pauses) { applyStage(stage, true, run); return; }
         const nx = nextStage(stage, outfit, body);
         if (nx != null) applyStage(nx, false, run);
-        else {
-          const then = presetList.find((p) => p.id === outfit.then);
-          if (then) applyPreset(then); else { setActivePreset(""); setAction(""); setSeqStage(null); setSeqHold(false); }
-        }
+        else { setActivePreset(""); setAction(""); setSeqStage(null); setSeqHold(false); }
       }
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch {
@@ -304,7 +320,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
         await submitImage({ media: "image", presetName: nsfw && activeName ? activeName : file ? "Edit" : "Your prompt", prompt: fullPrompt, model: imgModel.id, resolution, aspect, seconds: 0, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], count: imgCount, strength, ...loraExtra }, imageData);
         return;
       }
-      const common = { model: model.id, resolution, aspect, seconds: secs, sound: withSound, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], ...(seqStage != null ? { stage: seqStage, hold: seqHold, run: seqRun } : {}), ...loraExtra, ...(useSmooth ? { smooth: true } : {}), ...(fullModel ? { accelHigh: accel.high, accelLow: accel.low } : {}) };
+      const common = { model: model.id, resolution, aspect, seconds: secs, sound: withSound, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], ...(planIdx != null ? { run: seqRun, planIdx } : seqStage != null ? { stage: seqStage, hold: seqHold, run: seqRun } : {}), ...loraExtra, ...(useSmooth ? { smooth: true } : {}), ...(fullModel ? { accelHigh: accel.high, accelLow: accel.low } : {}) };
       if (!picked.length) {
         await submit({ ...common, presetName: nsfw && activeName ? activeName : "Your prompt", prompt: fullPrompt }, undefined, imageData);
       }
@@ -338,8 +354,33 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
 
   // Quick actions: one click sets the LoRAs, strengths, action wording (and length, if the preset has one).
   const seqList = stages(outfit, body);
-  const activeName = seqStage != null ? `Undress ${seqList[seqStage]?.label ?? ""}${seqHold ? " · pause" : ""}` : presetList.find((p) => p.id === activePreset)?.name ?? "";
+  const planPreview = expandPlan(plan, presetList, outfit, body);
+  function loadStep(i: number, steps: Step[], run: string) {
+    const s = steps[i];
+    const a = stepAction(s, presetList, outfit, body);
+    saveLoras(Object.fromEntries(a.loras.filter((l) => loras.some((x) => x.id === l.id)).slice(0, 3).map((l) => [l.id, l.strength])));
+    setAction(a.action);
+    setSeconds(a.seconds);
+    setMedia("video");
+    setActivePreset(s.kind === "stage" ? `seq-${s.n}` : s.kind === "preset" ? s.id : "");
+    setSeqStage(s.kind === "stage" ? s.n : null);
+    setSeqHold(s.kind === "stage" && s.hold);
+    setSeqRun(run);
+    setStepWear(s.wear ?? null);
+    setPlanIdx(i);
+  }
+  function startPlan() {
+    const steps = expandPlan(plan, presetList, outfit, body);
+    if (!steps.length) return;
+    setPlanSteps(steps);
+    loadStep(0, steps, Math.random().toString(36).slice(2, 8));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  const endPlan = () => { setPlanIdx(null); setStepWear(null); };
+  const addToPlan = (it: PlanItem) => setPlan([...plan, it]);
+  const activeName = planIdx != null && planSteps[planIdx] ? `${planIdx + 1}/${planSteps.length} · ${planSteps[planIdx].label}` : seqStage != null ? `Undress ${seqList[seqStage]?.label ?? ""}${seqHold ? " · pause" : ""}` : presetList.find((p) => p.id === activePreset)?.name ?? "";
   function applyStage(n: number, hold = false, run?: string) {
+    endPlan(); // clicking a stage yourself is a one-off, outside the plan
     if (!hold && run == null && activePreset === `seq-${n}`) { setActivePreset(""); setAction(""); saveLoras({}); setSeqStage(null); setSeqHold(false); return; }
     // A new run starts when you click a stage yourself; "Continue" keeps the same run.
     setSeqRun(run ?? Math.random().toString(36).slice(2, 8));
@@ -358,6 +399,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [outfit, body]);
   function applyPreset(p: Preset) {
+    endPlan();
     setSeqStage(null);
     setSeqHold(false);
     if (p.id === activePreset) { setActivePreset(""); setAction(""); saveLoras({}); return; }
@@ -389,46 +431,8 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
 
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
-  return (
-    <main className={`wrap${nsfw ? " is-nsfw" : ""}`}>
-      <header className="head">
-        {nsfw ? <h1><b>AI</b> {isImage ? "Image" : "Video"} Lab</h1> : <h1><b>VOLT BRX</b> {isImage ? "Image" : "Video"} Studio</h1>}
-        <span className="tag">{nsfw ? "Your RunPod · ComfyUI" : "Wan 2.2 + 2.6 · fal.ai"}</span>
-        {demo && <span className="tag tag--demo">{nsfw ? "Demo mode: add RunPod keys for real videos" : "Demo mode: add FAL_KEY for real videos"}</span>}
-        <button type="button" className={`nsfw-btn${nsfw ? " is-on" : ""}`} onClick={toggleNsfw} aria-pressed={nsfw}>NSFW {nsfw ? "on" : "off"}</button>
-      </header>
-
-      <div className="media-switch" role="tablist">
-        <button type="button" role="tab" aria-selected={!isImage} className={!isImage ? "is-on" : ""} onClick={() => setMedia("video")}>Video</button>
-        <button type="button" role="tab" aria-selected={isImage} className={isImage ? "is-on" : ""} onClick={() => setMedia("image")}>Image</button>
-      </div>
-
-      <div className="grid">
-        <section className="panel">
-          <h2>1 · {isImage ? "Photo to edit" : nsfw ? "Start image" : "Product photo"} <small className="opt">optional</small></h2>
-          <div
-            className={`drop${over ? " is-over" : ""}`}
-            onClick={() => inputRef.current?.click()}
-            onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-            onDragLeave={() => setOver(false)}
-            onDrop={(e) => { e.preventDefault(); setOver(false); onFile(e.dataTransfer.files[0]); }}
-          >
-            {preview ? <img src={preview} alt="Start image" /> : <div>Drop {nsfw ? "a start image" : "a product photo"} here<br /><small>or click to choose · JPG / PNG / WebP</small></div>}
-          </div>
-          <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
-          {preview && <button className="link" style={{ marginTop: 8 }} onClick={() => { setFile(null); setPreview(""); if (inputRef.current) inputRef.current.value = ""; }}>Remove photo</button>}
-          <p className="note">{isImage ? (file ? "Your prompt says what to change in this photo." : "No photo = a new image from your prompt alone.") : nsfw ? (file ? "The video starts from this image." : "No image = made from your prompt alone.") : file ? "The video starts from this photo, so your real print shows." : "No photo = the model invents the shirt from your words (your real logo won't appear)."}</p>
-
-          <h2 style={{ marginTop: 18 }}>2 · Your prompt</h2>
-          <label className="field">
-            <span>{nsfw ? "Your idea: who, where, what they're wearing" : isImage ? (file ? "What should change in the photo?" : "Describe the image: subject, setting, light, style") : "Describe the video: what moves, the camera, the light, the setting"}</span>
-            <textarea style={{ minHeight: nsfw ? 80 : 110 }} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder={nsfw ? "e.g. A 25-year-old woman with long dark hair in a sunny bedroom, wearing a white t-shirt and jeans, soft window light. Then pick a quick action below." : isImage ? (file ? "e.g. Put this shirt on a model walking downtown at golden hour; keep the print exactly the same." : "e.g. Flat lay of a black oversized tee with a pink and teal lightning bolt graphic on light concrete, soft daylight.") : "e.g. Camera slowly orbits the shirt on a mannequin in a dark studio, neon pink and teal rim light, light smoke drifting. The logo and print stay sharp and unchanged."} />
-          </label>
-
-          {nsfw && (
-            <details className="body" open={Object.values(body).some(Boolean) || undefined}>
-              <summary>Scene, body &amp; look <small className="opt">optional · "Any" / "Match start image" = taken from the image or your idea</small></summary>
-              {[...new Set(BODY_FIELDS.map((f) => f.group))].map((g) => (
+  // ---- Shared form pieces (used on the page and in the guided setup) ----
+  const bodyGroup = (g: string) => (
                 <div key={g} className="body__group">
                   <small>{g}</small>
                   <div className="body__grid">
@@ -456,20 +460,9 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                     )}
                   </div>
                 </div>
-              ))}
-              {bodyText || sceneText ? (
-                <>
-                  <p className="body__preview">{[bodyText, sceneText].filter(Boolean).join(" ")}</p>
-                  <button type="button" className="link" onClick={() => setBody({})}>Reset all to Any</button>
-                </>
-              ) : <p className="note" style={{ marginTop: 4 }}>Pick anything above; it's added to the prompt as one description.</p>}
-            </details>
-          )}
-
-          {nsfw && presetList.length > 0 && (
-            <div className="quick">
-              <div className="seq">
-                <span className="quick__title">Undress sequence <small className="opt">one 5 s clip per stage · on each finished clip press "Continue: next stage"</small></span>
+  );
+  const outfitFields = (
+    <>
                 <div className="body__grid">
                   <label className="body__f"><span>Top</span>
                     <select value={outfit.top} onChange={(e) => setOutfit({ ...outfit, top: e.target.value })}>{TOPS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
@@ -479,11 +472,6 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                     <select value={outfit.pose} onChange={(e) => setOutfit({ ...outfit, pose: e.target.value })}>{POSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
                   <label className="body__f"><span>Finale</span>
                     <select value={outfit.finale} onChange={(e) => setOutfit({ ...outfit, finale: e.target.value })}>{FINALES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-                  <label className="body__f"><span>Then…</span>
-                    <select value={outfit.then} onChange={(e) => setOutfit({ ...outfit, then: e.target.value })}>
-                      <option value="">Stop after the finale</option>
-                      {presetList.filter((p) => p.group === "Continue to…" || p.group === "Positions").map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                    </select></label>
                   <label className="check body__f" style={{ alignSelf: "end" }}>
                     <input type="checkbox" checked={outfit.pauses} onChange={(e) => setOutfit({ ...outfit, pauses: e.target.checked })} /><span>3 s pause after each stage</span></label>
                   <label className="check body__f" style={{ alignSelf: "end" }}>
@@ -494,11 +482,234 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                     ? `Underwear (from Body & look): ${[wornTop(body), wornBottom(body)].filter(Boolean).join(" + ")}. Clothes come off to the underwear first.`
                     : "No underwear picked in Body & look: clothes come off to bare skin, and the bra / panties stages are skipped."}
                 </small>
+    </>
+  );
+  const dropZone = (
+          <div
+            className={`drop${over ? " is-over" : ""}`}
+            onClick={() => inputRef.current?.click()}
+            onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+            onDragLeave={() => setOver(false)}
+            onDrop={(e) => { e.preventDefault(); setOver(false); onFile(e.dataTransfer.files[0]); }}
+          >
+            {preview ? <img src={preview} alt="Start image" /> : <div>Drop {nsfw ? "a start image" : "a product photo"} here<br /><small>or click to choose · JPG / PNG / WebP</small></div>}
+          </div>
+  );
+  const removePhoto = preview ? <button className="link" style={{ marginTop: 8 }} onClick={() => { setFile(null); setPreview(""); if (inputRef.current) inputRef.current.value = ""; }}>Remove photo</button> : null;
+
+  // ---- Guided setup (pop-up): goal first, then scene / body / outfit / actions, then review ----
+  const wizSteps = ["goal", "start", "scene", "body", "intimate", ...(goal !== "clip" ? ["outfit"] : []), ...(goal !== "undress" ? ["actions"] : []), "review"];
+  const wizName = wiz != null ? wizSteps[Math.min(wiz, wizSteps.length - 1)] : "";
+  const WIZ_TITLE: Record<string, string> = {
+    goal: "What do you want to make?", start: "Start image and your idea", scene: "Where is it, and what style?", body: "Who is she?",
+    intimate: goal === "clip" ? "Intimate details and underwear" : "Intimate details", outfit: "What is she wearing?", actions: goal === "clip" ? "Pick the action" : "What happens, in order?", review: "Review",
+  };
+  function pickGoal(g: "clip" | "undress" | "plan") {
+    setGoal(g);
+    if (g === "undress") setPlan([{ kind: "undress" }]);
+    if (g === "plan" && plan.length === 0) setPlan([{ kind: "undress" }]);
+    setWiz(1);
+  }
+  function finishWizard() {
+    if (goal === "clip") {
+      const p = presetList.find((x) => x.id === wizPick);
+      if (p && activePreset !== p.id) applyPreset(p);
+    } else startPlan();
+    setWiz(null);
+  }
+  const wizClips = goal === "clip" ? 1 : planPreview.length;
+  const wizSecs = goal === "clip" ? secs : planPreview.reduce((t, st) => t + stepAction(st, presetList, outfit, body).seconds, 0);
+  const wizCost = gpuRate
+    ? (goal === "clip" ? runpodEstimate({ media: "video", resolution, seconds: secs, count: 1, smooth: useSmooth }).warm
+      : planPreview.reduce((t, st) => t + runpodEstimate({ media: "video", resolution, seconds: stepAction(st, presetList, outfit, body).seconds, count: 1, smooth: useSmooth }).warm, 0)) * gpuRate
+    : 0;
+  const wizard = wiz == null ? null : (
+    <div className="wiz" role="dialog" aria-modal="true" aria-label="Guided setup" onKeyDown={(e) => { if (e.key === "Escape") setWiz(null); }}>
+      <div className="wiz__box">
+        <header className="wiz__head">
+          <div>
+            <small>Step {wiz + 1} of {wizSteps.length}</small>
+            <h2>{WIZ_TITLE[wizName]}</h2>
+          </div>
+          <button type="button" className="link" onClick={() => setWiz(null)} aria-label="Close guided setup">Close ×</button>
+        </header>
+        <div className="wiz__body">
+          {wizName === "goal" && (
+            <div className="wiz__cards">
+              <button type="button" className={`wiz__card${goal === "clip" ? " is-on" : ""}`} onClick={() => pickGoal("clip")}><b>One clip</b><small>A single action, about 5 seconds. Quickest and cheapest.</small></button>
+              <button type="button" className={`wiz__card${goal === "undress" ? " is-on" : ""}`} onClick={() => pickGoal("undress")}><b>Undress sequence</b><small>Clothed to naked in stages, one clip per stage, joined into one video.</small></button>
+              <button type="button" className={`wiz__card${goal === "plan" ? " is-on" : ""}`} onClick={() => pickGoal("plan")}><b>Full video</b><small>Undress, then the actions and positions you choose, in order.</small></button>
+            </div>
+          )}
+          {wizName === "start" && (
+            <>
+              {dropZone}
+              {removePhoto}
+              <p className="note">{file ? "The video starts from this image, and her face is kept the same." : "Optional. No image = she is made from your description."}</p>
+              <label className="field">
+                <span>Your idea: who, where, what she's wearing</span>
+                <textarea style={{ minHeight: 80 }} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="e.g. A woman in her late 20s with long brown hair in a sunny bedroom, wearing a white t-shirt and jeans." />
+              </label>
+            </>
+          )}
+          {wizName === "scene" && <>{bodyGroup("Scene")}<p className="note">Leave on “Match start image” to keep the image's place and light.</p></>}
+          {wizName === "body" && <>{bodyGroup("Person")}{bodyGroup("Body")}<p className="note">Leave anything on “Any” to take it from the start image.</p></>}
+          {wizName === "intimate" && <>{bodyGroup("Intimate")}{goal === "clip" && bodyGroup("Underwear")}</>}
+          {wizName === "outfit" && (
+            <>
+              <div className="body__group"><small>Clothes</small>{outfitFields}</div>
+              {bodyGroup("Underwear")}
+            </>
+          )}
+          {wizName === "actions" && (
+            <>
+              {goal === "plan" && (
+                <div className="plan" style={{ marginBottom: 12 }}>
+                  <span className="quick__title">Your video, in order</span>
+                  {plan.length === 0 ? <small className="note" style={{ marginTop: 0 }}>Nothing yet. Click actions below to add them.</small> : (
+                    <div className="chips">
+                      {plan.map((it, i) => (
+                        <span key={i} className="chip is-plan">
+                          <button type="button" disabled>{i + 1}. {itemLabel(it, presetList, outfit, body)}</button>
+                          <button type="button" className="chip__x" onClick={() => setPlan(plan.filter((_, k) => k !== i))} aria-label="Remove from plan">×</button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {!plan.some((it) => it.kind === "undress") && <button type="button" className="link" style={{ alignSelf: "flex-start" }} onClick={() => setPlan([{ kind: "undress" }, ...plan])}>＋ Start with the full undress</button>}
+                  {plan.length > 0 && <button type="button" className="link" style={{ alignSelf: "flex-start" }} onClick={() => setPlan([{ kind: "undress" }])}>Start over (undress only)</button>}
+                  <small className="note" style={{ marginTop: 0 }}>Pauses and position changes (for example standing to lying down) are added for you.</small>
+                </div>
+              )}
+              {presetGroups.filter((g) => g !== "Products").map((g) => (
+                <div key={g} className="quick__group" style={{ marginBottom: 8 }}>
+                  <small>{g}</small>
+                  <div className="chips">
+                    {presetList.filter((x) => (x.group || "Presets") === g).map((x) => (
+                      <span key={x.id} className={`chip${goal === "clip" && wizPick === x.id ? " is-on" : ""}`}>
+                        <button type="button" aria-pressed={goal === "clip" ? wizPick === x.id : undefined} onClick={() => (goal === "clip" ? setWizPick(wizPick === x.id ? "" : x.id) : addToPlan({ kind: "preset", id: x.id }))}>{goal === "plan" ? "＋ " : ""}{x.name}</button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {goal === "clip" && <p className="note">Pick none to use only your idea.</p>}
+            </>
+          )}
+          {wizName === "review" && (
+            <>
+              <p className="wiz__sum"><b>{goal === "clip" ? "One clip" : goal === "undress" ? "Undress sequence" : "Full video"}</b> · {wizClips} clip{wizClips === 1 ? "" : "s"} · about {wizSecs} s of video{wizCost ? ` · about $${wizCost.toFixed(2)} at ${resolution}` : ""}</p>
+              {goal !== "clip" && <p className="note" style={{ marginTop: 0 }}>{planPreview.map((st) => st.label.replace(/^\d · /, "")).join(" · ")}</p>}
+              {goal === "clip" && <p className="note" style={{ marginTop: 0 }}>Action: {presetList.find((x) => x.id === wizPick)?.name ?? "none (your idea only)"}</p>}
+              {(bodyText || sceneText) && <p className="body__preview">{[bodyText, sceneText].filter(Boolean).join(" ")}</p>}
+              <label className="field" style={{ maxWidth: 220 }}>
+                <span>Quality</span>
+                <select value={resolution} onChange={(e) => setResolution(e.target.value as Resolution)}>{model.resolutions.map((r) => <option key={r} value={r}>{r}</option>)}</select>
+              </label>
+              <p className="note">{goal === "clip" ? "“Load it” sets everything up. Then press Generate." : "“Load it” loads step 1. Press Generate, then “Continue” on each finished clip, and “Combine into one video” at the end."}</p>
+            </>
+          )}
+        </div>
+        <footer className="wiz__foot">
+          <button type="button" className="link" disabled={wiz === 0} onClick={() => setWiz(Math.max(0, wiz - 1))}>Back</button>
+          {wizName === "review"
+            ? <button type="button" className="guide__go" onClick={finishWizard} disabled={goal !== "clip" && planPreview.length === 0}>Load it</button>
+            : wizName !== "goal" && <button type="button" className="guide__go" onClick={() => setWiz(wiz + 1)}>Next</button>}
+        </footer>
+      </div>
+    </div>
+  );
+
+  return (
+    <main className={`wrap${nsfw ? " is-nsfw" : ""}`}>
+      <header className="head">
+        {nsfw ? <h1><b>AI</b> {isImage ? "Image" : "Video"} Lab</h1> : <h1><b>VOLT BRX</b> {isImage ? "Image" : "Video"} Studio</h1>}
+        <span className="tag">{nsfw ? "Your RunPod · ComfyUI" : "Wan 2.2 + 2.6 · fal.ai"}</span>
+        {demo && <span className="tag tag--demo">{nsfw ? "Demo mode: add RunPod keys for real videos" : "Demo mode: add FAL_KEY for real videos"}</span>}
+        <button type="button" className={`nsfw-btn${nsfw ? " is-on" : ""}`} onClick={toggleNsfw} aria-pressed={nsfw}>NSFW {nsfw ? "on" : "off"}</button>
+      </header>
+
+      <div className="media-switch" role="tablist">
+        <button type="button" role="tab" aria-selected={!isImage} className={!isImage ? "is-on" : ""} onClick={() => setMedia("video")}>Video</button>
+        <button type="button" role="tab" aria-selected={isImage} className={isImage ? "is-on" : ""} onClick={() => setMedia("image")}>Image</button>
+      </div>
+
+      <div className="grid">
+        <section className="panel">
+          <h2>1 · {isImage ? "Photo to edit" : nsfw ? "Start image" : "Product photo"} <small className="opt">optional</small></h2>
+          {dropZone}
+          <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
+          {removePhoto}
+          <p className="note">{isImage ? (file ? "Your prompt says what to change in this photo." : "No photo = a new image from your prompt alone.") : nsfw ? (file ? "The video starts from this image." : "No image = made from your prompt alone.") : file ? "The video starts from this photo, so your real print shows." : "No photo = the model invents the shirt from your words (your real logo won't appear)."}</p>
+
+          <h2 style={{ marginTop: 18 }}>2 · Your prompt</h2>
+          <label className="field">
+            <span>{nsfw ? "Your idea: who, where, what they're wearing" : isImage ? (file ? "What should change in the photo?" : "Describe the image: subject, setting, light, style") : "Describe the video: what moves, the camera, the light, the setting"}</span>
+            <textarea style={{ minHeight: nsfw ? 80 : 110 }} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder={nsfw ? "e.g. A 25-year-old woman with long dark hair in a sunny bedroom, wearing a white t-shirt and jeans, soft window light. Then pick a quick action below." : isImage ? (file ? "e.g. Put this shirt on a model walking downtown at golden hour; keep the print exactly the same." : "e.g. Flat lay of a black oversized tee with a pink and teal lightning bolt graphic on light concrete, soft daylight.") : "e.g. Camera slowly orbits the shirt on a mannequin in a dark studio, neon pink and teal rim light, light smoke drifting. The logo and print stay sharp and unchanged."} />
+          </label>
+
+          {nsfw && (
+            <div className="guide">
+              <button type="button" className="guide__go" onClick={() => setWiz(0)}>Guided setup</button>
+              <span className="note" style={{ margin: 0 }}>{planIdx != null && planSteps[planIdx] ? `Plan loaded: step ${planIdx + 1} of ${planSteps.length} (${planSteps[planIdx].label}). Press Generate, then “Continue” on the finished clip.` : activeName ? `Loaded: ${activeName}. Press Generate.` : "Answer a few questions and everything below is set for you."}</span>
+            </div>
+          )}
+          {nsfw && fullPrompt && (action || bodyText || sceneText) && (
+            <details className="sent">
+              <summary>Prompt that will be sent</summary>
+              <p className="body__preview">{fullPrompt}</p>
+            </details>
+          )}
+          {nsfw && (
+            <details className="adv">
+            <summary>Manual controls <small className="opt">scene &amp; body, plan, undress stages, quick actions, action wording</small></summary>
+            <details className="body" open={Object.values(body).some(Boolean) || undefined}>
+              <summary>Scene, body &amp; look <small className="opt">optional · "Any" / "Match start image" = taken from the image or your idea</small></summary>
+              {[...new Set(BODY_FIELDS.map((f) => f.group))].map((g) => bodyGroup(g))}
+              {bodyText || sceneText ? (
+                <>
+                  <p className="body__preview">{[bodyText, sceneText].filter(Boolean).join(" ")}</p>
+                  <button type="button" className="link" onClick={() => setBody({})}>Reset all to Any</button>
+                </>
+              ) : <p className="note" style={{ marginTop: 4 }}>Pick anything above; it's added to the prompt as one description.</p>}
+            </details>
+            {presetList.length > 0 && (
+            <div className="quick">
+              <div className="plan">
+                <span className="quick__title">Plan <small className="opt">build a whole video: press ＋ on any action below, in the order you want</small></span>
+                {plan.length === 0 ? (
+                  <small className="note" style={{ marginTop: 0 }}>Empty. Example: ＋ Full undress, ＋ Walk toward &amp; reveal, ＋ Lie down, ＋ Missionary. Pauses and position changes are added for you.</small>
+                ) : (
+                  <>
+                    <div className="chips">
+                      {plan.map((it, i) => (
+                        <span key={i} className="chip is-plan">
+                          <button type="button" disabled>{i + 1}. {itemLabel(it, presetList, outfit, body)}</button>
+                          <button type="button" className="chip__x" onClick={() => setPlan(plan.filter((_, k) => k !== i))} aria-label="Remove from plan">×</button>
+                        </span>
+                      ))}
+                    </div>
+                    <small className="note" style={{ marginTop: 0 }}>
+                      {planPreview.length} clips · ~{planPreview.reduce((t, s) => t + stepAction(s, presetList, outfit, body).seconds, 0)} s: {planPreview.map((s) => s.label.replace(/^\d · /, "")).join(" · ")}
+                    </small>
+                    <div style={{ display: "flex", gap: 14, alignItems: "center", flexWrap: "wrap" }}>
+                      <button type="button" className="plan__go" onClick={startPlan}>{planIdx != null ? "Restart plan" : "Start plan"}</button>
+                      <button type="button" className="link" onClick={() => { setPlan([]); endPlan(); }}>Clear plan</button>
+                      {planIdx != null && planSteps[planIdx] && <span className="plan__now">Step {planIdx + 1} of {planSteps.length}: {planSteps[planIdx].label}. Press Generate, then “Continue” on the finished clip.</span>}
+                    </div>
+                  </>
+                )}
+                <button type="button" className="link" style={{ alignSelf: "flex-start" }} onClick={() => addToPlan({ kind: "undress" })}>＋ Full undress (all stages below)</button>
+              </div>
+              <div className="seq">
+                <span className="quick__title">Undress sequence <small className="opt">click a stage for a single clip, or ＋ to add it to the plan</small></span>
+                {outfitFields}
                 <div className="chips">
                   {seqList.map((s) => (
                     <span key={s.n} className={`chip${activePreset === `seq-${s.n}` ? " is-on" : ""}${s.enabled ? "" : " is-off"}`}>
                       <button type="button" disabled={!s.enabled} onClick={() => applyStage(s.n)} aria-pressed={activePreset === `seq-${s.n}`} aria-describedby={s.enabled ? undefined : `why-${s.n}`}>{s.label}</button>
                       {!s.enabled && <span id={`why-${s.n}`} className="sr-only">{s.why}</span>}
+                      {s.enabled && <button type="button" className="chip__add" onClick={() => addToPlan({ kind: "stage", n: s.n })} aria-label={`Add ${s.label} to plan`}>＋</button>}
                     </span>
                   ))}
                 </div>
@@ -511,6 +722,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                     {presetList.filter((p) => (p.group || "Presets") === g).map((p) => (
                       <span key={p.id} className={`chip${activePreset === p.id ? " is-on" : ""}`}>
                         <button type="button" onClick={() => applyPreset(p)} aria-pressed={activePreset === p.id} data-note={p.note || undefined}>{p.name}</button>
+                        <button type="button" className="chip__add" onClick={() => addToPlan({ kind: "preset", id: p.id })} aria-label={`Add ${p.name} to plan`}>＋</button>
                         {p.custom && <button type="button" className="chip__x" onClick={() => deletePreset(p)} aria-label={`Delete ${p.name}`}>×</button>}
                       </span>
                     ))}
@@ -525,6 +737,8 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                 </label>
               )}
             </div>
+            )}
+            </details>
           )}
 
           {!nsfw && !isImage && <>
@@ -737,7 +951,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                       <a key={i} className="link" href={u} {...(u.startsWith("data:") ? { download: `image-${j.id}-${i + 1}.png` } : { target: "_blank", rel: "noreferrer" })}>{j.images!.length > 1 ? `Image ${i + 1}` : "Open / download"}</a>
                     ))}
                     {j.images?.[0] && <button className="link" onClick={() => animate(j.images![0])}>Animate this</button>}
-                    {j.videoUrl && j.kind !== "image" && j.state === "done" && <button className="link" onClick={() => continueFrom(j.videoUrl!, j.stage, j.hold, j.run)}>{j.stage != null ? (!j.hold && outfit.pauses ? "Continue: 3 s pause" : "Continue: next stage") : "Continue from last frame"}</button>}
+                    {j.videoUrl && j.kind !== "image" && j.state === "done" && <button className="link" onClick={() => continueFrom(j.videoUrl!, j.stage, j.hold, j.run, j.planIdx)}>{j.planIdx != null && j.run === seqRun && planSteps[j.planIdx + 1] ? `Continue: ${planSteps[j.planIdx + 1].label}` : j.stage != null ? (!j.hold && outfit.pauses ? "Continue: 3 s pause" : "Continue: next stage") : "Continue from last frame"}</button>}
                     <button className="link" onClick={() => navigator.clipboard.writeText(j.prompt)}>Copy prompt</button>
                     {(j.state === "done" || j.state === "failed") && (j.imageUrl || j.t2v || j.demo) && !(j.backend === "runpod" && !j.t2v) && j.media !== "image" && (
                       <button className="link" onClick={() => submit({ ...j, error: undefined, videoUrl: undefined, seed: undefined })}>Try again</button>
@@ -751,6 +965,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
           <p className="note">{nsfw ? "Clips come back inside the page and are not kept after reload. Download the ones you keep." : "Videos are stored by fal.ai and links can expire. Download the ones you keep."}</p>
         </section>
       </div>
+      {wizard}
     </main>
   );
 }

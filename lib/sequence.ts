@@ -13,8 +13,8 @@ export const FINALES: [string, string][] = [["turn", "Slow turn all the way arou
 
 export type Stage = { n: number; label: string; enabled: boolean; why?: string };
 
-const CAM = "Steady camera, smooth natural movement.";
-const REAL = "Realistic skin texture with visible pores and small natural imperfections.";
+export const CAM = "Steady camera, smooth natural movement.";
+export const REAL = "Realistic skin texture with visible pores and small natural imperfections.";
 const L = (...p: [string, number][]) => p.map(([id, strength]) => ({ id, strength }));
 
 export function stages(o: Outfit, b: Body): Stage[] {

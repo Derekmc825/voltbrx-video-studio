@@ -23,6 +23,7 @@ export type Preset = {
   prompt?: string; // older presets: starter prompt (used only when your idea box is empty)
   seconds?: number; note?: string; custom?: boolean; // custom = saved by you (deletable)
   body?: Record<string, string>; // Body & look picks saved with your preset
+  pose?: string; endPose?: string; // body position at the start / end of the clip (plan transitions)
   model?: string; accelHigh?: number; accelLow?: number;
 };
 export type LoraPick = { id: string; strength: number };
