@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MODELS, RUNPOD_MODEL, RUNPOD_MODELS, getModel, lengthOf, type Aspect, type Resolution } from "@/lib/models";
+import { MODELS, RUNPOD_MODEL, RUNPOD_MODELS, getModel, runpodEstimate, lengthOf, type Aspect, type Resolution } from "@/lib/models";
 import { PRESETS, buildPrompt } from "@/lib/presets";
 import { IMAGE_MODELS, RUNPOD_IMAGE_MODEL, getImageModel } from "@/lib/imageModels";
 import type { Preset, PublicLora } from "@/lib/loras";
@@ -72,7 +72,7 @@ async function resize(file: File, max: number, quality = 0.9, aspect: Aspect = "
 const toDataUrl = (b: Blob) =>
   new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsDataURL(b); });
 
-export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets = [], smoothReady = false, fullReady = false }: { demo: boolean; nsfwReady: boolean; loras?: PublicLora[]; presets?: Preset[]; smoothReady?: boolean; fullReady?: boolean }) {
+export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets = [], smoothReady = false, fullReady = false, gpuRate = 0 }: { gpuRate?: number; demo: boolean; nsfwReady: boolean; loras?: PublicLora[]; presets?: Preset[]; smoothReady?: boolean; fullReady?: boolean }) {
   const [loraOn, setLoraOn] = useState<Record<string, number>>({}); // id -> strength, for the LoRAs switched on
   const [smooth, setSmooth] = useState(true);
   const [nsfwModelId, setNsfwModelId] = useState(RUNPOD_MODEL.id);
@@ -177,6 +177,10 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const count = isImage ? (fullPrompt ? 1 : 0) : picked.length || (fullPrompt ? 1 : 0);
   const cost = useMemo(() => (isImage ? imgModel.price(imgCount) : count * model.price(resolution, secs, withSound)), [isImage, imgModel, imgCount, count, model, resolution, secs, withSound]);
   const needsPhoto = !isImage && !file && !model.t2vId;
+  // Estimated cost shown on the Generate button. fal: list price. RunPod: GPU-seconds estimate x your rate, warm-cold.
+  const est = nsfw ? runpodEstimate({ media, resolution, seconds: secs, count: isImage ? imgCount : count, smooth: useSmooth }) : null;
+  const money = (v: number) => (v < 0.1 ? `$${v.toFixed(3).replace(/0$/, "")}` : `$${v.toFixed(2)}`);
+  const costLabel = demo ? "free (demo)" : nsfw ? (gpuRate && est ? `~${money(est.warm * gpuRate)}–${money(est.cold * gpuRate)}` : "") : `~$${cost.toFixed(2)}`;
 
   async function submitImage(base: Omit<Job, "id" | "state" | "createdAt">, imageData?: string) {
     const id = Math.random().toString(36).slice(2);
@@ -498,10 +502,10 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
           )}
 
           <button className="go" disabled={!count || needsPhoto || busy} onClick={generate}>
-            {busy ? "Starting…" : !count ? (isImage ? "Write a prompt" : "Write a prompt or pick a style") : isImage ? `Generate ${imgCount} image${imgCount === 1 ? "" : "s"}` : `Generate ${count} video${count === 1 ? "" : "s"}`}
+            {busy ? "Starting…" : !count ? (isImage ? "Write a prompt" : "Write a prompt or pick a style") : isImage ? `Generate ${imgCount} image${imgCount === 1 ? "" : "s"}${costLabel ? ` · ${costLabel}` : ""}` : `Generate ${count} video${count === 1 ? "" : "s"}${costLabel ? ` · ${costLabel}` : ""}`}
           </button>
           {needsPhoto && <p className="err">{model.name} needs {nsfw ? "a start image" : "a product photo"}. Add one, or pick another model.</p>}
-          <p className="cost">{nsfw ? `Billed by RunPod GPU time; each ${isImage ? "image" : "clip"} shows its cost when done.` : `Estimated cost ≈ $${cost.toFixed(2)} on fal.ai`} {demo && "(demo mode: free, no real video)"}</p>
+          <p className="cost">{nsfw ? `Estimate: about ${est?.warm}–${est?.cold} s of GPU time (the higher number if the GPU has to start up first). Each ${isImage ? "image" : "clip"} shows its real cost when done.` : `Estimated cost ≈ $${cost.toFixed(2)} on fal.ai`} {demo && "(demo mode: free, no real video)"}</p>
           {error && <p className="err">{error}</p>}
         </section>
 

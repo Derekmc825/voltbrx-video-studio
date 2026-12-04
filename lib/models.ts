@@ -104,3 +104,17 @@ export function lengthOf(m: ModelInfo, seconds: number): number {
   const opts = m.length.options;
   return opts.reduce((best, o) => (Math.abs(o - seconds) < Math.abs(best - seconds) ? o : best), opts[0]);
 }
+
+// RunPod (your GPU) cost estimate, in GPU seconds. Rough, from test clips on an RTX 4090 (Dec 2026):
+// a 2 s 480p clip took ~80-110 s with a cold start, most of it loading the 23 GB model. "cold" adds that start-up;
+// "warm" is a worker that just finished another job. 720p costs ~2.5x per frame; smoothing adds a little.
+export function runpodEstimate(o: { media: "video" | "image"; resolution: string; seconds: number; count: number; smooth?: boolean }) {
+  const STARTUP = 55;
+  let warm: number;
+  if (o.media === "image") warm = 8 + 5 * Math.max(1, o.count);
+  else {
+    const frames = Math.round(o.seconds * 16) + 1;
+    warm = (10 + frames * (o.resolution === "720p" ? 2.2 : 0.9) + (o.smooth ? frames * 0.08 : 0)) * Math.max(1, o.count);
+  }
+  return { warm: Math.round(warm), cold: Math.round(warm + STARTUP) };
+}

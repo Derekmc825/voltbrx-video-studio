@@ -8,5 +8,5 @@ import Studio from "./Studio";
 export const dynamic = "force-dynamic";
 
 export default function Page() {
-  return <Studio demo={demoMode()} nsfwReady={runpodReady()} loras={runpodReady() ? publicLoras() : []} presets={runpodReady() ? listPresets() : []} smoothReady={smoothReady()} fullReady={fullReady()} />;
+  return <Studio demo={demoMode()} nsfwReady={runpodReady()} loras={runpodReady() ? publicLoras() : []} presets={runpodReady() ? listPresets() : []} smoothReady={smoothReady()} fullReady={fullReady()} gpuRate={Number(process.env.RUNPOD_USD_PER_SEC || 0)} />;
 }
