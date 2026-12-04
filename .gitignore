@@ -8,3 +8,4 @@ next-env.d.ts
 loras.local.json
 presets.local.json
 .cache
+outputs

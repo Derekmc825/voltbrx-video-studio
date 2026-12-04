@@ -4,6 +4,7 @@ import { NEGATIVE_PROMPT, NSFW_NEGATIVE } from "@/lib/presets";
 import { demoMode, falFetch, QUEUE } from "@/lib/fal";
 import { runpodFetch, runpodReady, wanImageWorkflow } from "@/lib/runpod";
 import { resolveLoras, withTriggers } from "@/lib/loras";
+import { track } from "@/lib/store";
 
 export const runtime = "nodejs";
 
@@ -29,7 +30,9 @@ export async function POST(req: Request) {
       console.error(`[image] runpod rejected (${r.status}):`, JSON.stringify(r.body).slice(0, 800));
       return Response.json({ error: "RunPod rejected the job", detail: r.body }, { status: 502 });
     }
-    return Response.json({ requestId: (r.body as { id: string }).id, seed });
+    const id = (r.body as { id: string }).id;
+    track(id);
+    return Response.json({ requestId: id, seed });
   }
 
   const edit = !!b.imageUrl && b.imageUrl !== "demo-photo";

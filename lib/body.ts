@@ -53,9 +53,15 @@ const AGE: Record<string, string> = {
 // Builds the description sentence from the picks ("" when nothing is picked).
 // Scene sentence. With a start image and no location/lighting picked, tell the model to keep the image's setting,
 // so wording like "photoshoot" doesn't pull it into a studio.
+export const DEFAULT_LOOK = "Looks like real, unedited footage from an ordinary camera: natural colors, no retouching, no beauty filter.";
+
+// Drops "wearing ..." from the idea once the undress sequence / plan is running (the stages describe the clothes).
+export const stripClothes = (t: string) =>
+  t.replace(/[,;]?\s*\b(?:and\s+)?(?:she\s+is\s+|she's\s+|who\s+is\s+)?(?:wearing|dressed in|clothed in)\b[^.,;]*/gi, "").replace(/\s+([.,;])/g, "$1").replace(/\s{2,}/g, " ").replace(/^[\s.,;]+/, "").trim();
+
 const STYLE: Record<string, string> = {
-  amateur: "Candid amateur footage: realistic, unposed and unpolished, natural skin with real texture, slight natural camera movement.",
-  professional: "Professional high-end production: sharp focus, shallow depth of field, cinematic color grading, smooth camera work.",
+  amateur: "Candid amateur home video, handheld with slight natural shake, ordinary indoor light, unposed and unpolished, no retouching.",
+  professional: "Shot by a professional photographer on a full-frame camera: sharp focus, natural colors, true-to-life skin, no retouching.",
   lowlight: "Low light: dim and moody, soft shadows, natural film grain, realistic low-light camera noise.",
   phone: "Shot on a phone: handheld vertical cellphone video, casual and spontaneous, phone camera quality.",
   film: "Vintage film look: 35mm film grain, warm faded tones, soft contrast.",
@@ -68,7 +74,8 @@ export const FACE_LOCK =
 export function describeScene(b: Body, hasImage: boolean): string {
   const loc = (b.location || "").trim();
   const light = (b.light || "").trim();
-  const style = STYLE[(b.style || "").trim()] || "";
+  // No style picked: still ask for an unedited, real-camera look (the fast model drifts toward smooth and polished).
+  const style = STYLE[(b.style || "").trim()] || DEFAULT_LOOK;
   const setting = loc || light
     ? `Setting: ${[loc ? `she is ${loc}` : "", light ? `lit by ${light}` : ""].filter(Boolean).join(", ")}.`
     : hasImage ? "Keep the same location, background and lighting as the first frame." : "";

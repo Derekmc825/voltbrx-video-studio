@@ -5,6 +5,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { OUT_DIR } from "@/lib/store";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -25,6 +26,8 @@ async function clipBytes(u: unknown): Promise<Buffer> {
   if (typeof u !== "string") throw new Error("bad clip");
   const m = /^data:video\/mp4;base64,(.+)$/s.exec(u);
   if (m) return Buffer.from(m[1], "base64");
+  const local = /^\/api\/file\/([A-Za-z0-9-]{6,90}\.mp4)$/.exec(u);
+  if (local) return fs.readFile(path.join(OUT_DIR, local[1]));
   const url = new URL(u);
   if (url.protocol !== "https:" || !/(^|\.)fal\.media$/.test(url.hostname)) throw new Error("Only clips made in this app can be combined");
   const r = await fetch(url, { cache: "no-store" });

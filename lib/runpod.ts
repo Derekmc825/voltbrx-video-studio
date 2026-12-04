@@ -29,29 +29,52 @@ const SIZES: Record<string, Record<Exclude<Aspect, "auto">, [number, number]>> =
   "720p": { "9:16": [720, 1280], "1:1": [960, 960], "16:9": [1280, 720] },
 };
 export const FPS = 16;
+export const SAMPLERS = ["euler_ancestral", "euler", "sa_solver", "dpmpp_sde", "dpmpp_2m", "uni_pc", "lcm"];
 
 // Smoothing: RIFE frame interpolation (ComfyUI-Frame-Interpolation) doubles 16 fps to 32 fps.
 // Needs the custom worker image (worker/Dockerfile); COMFY_RIFE=1 says the endpoint has it.
 export const smoothReady = () => process.env.COMFY_RIFE === "1";
 
+// These two need ComfyUI-KJNodes in the worker image (worker/Dockerfile); the env flags say the endpoint has it.
+// NAG makes the negative prompt work at CFG 1 (ComfyUI skips the negative pass at CFG 1, so without NAG it does nothing).
+export const nagReady = () => process.env.COMFY_NAG === "1";
+export const colorReady = () => process.env.COMFY_COLORMATCH === "1";
+
 type Wf = Record<string, { class_type: string; inputs: Record<string, unknown> }>;
 type LoraUse = { file: string; fileHigh?: string; strength: number };
 
 // Chains LoraLoaderModelOnly nodes after the checkpoint and points the sampler at the last one.
-function applyLoras(wf: Wf, loras: LoraUse[] = []) {
+function applyLoras(wf: Wf, loras: LoraUse[] = [], negative: [string, number] = ["3", 0]) {
   let model: [string, number] = ["1", 0];
   loras.slice(0, 3).forEach((l, i) => {
     const id = String(20 + i);
     wf[id] = { class_type: "LoraLoaderModelOnly", inputs: { model, lora_name: l.file, strength_model: l.strength } };
     model = [id, 0];
   });
+  if (nagReady()) {
+    wf["26"] = {
+      class_type: "WanVideoNAG",
+      inputs: { model, conditioning: negative, nag_scale: Number(process.env.NAG_SCALE || 9), nag_alpha: Number(process.env.NAG_ALPHA || 0.25), nag_tau: Number(process.env.NAG_TAU || 2.5) },
+    };
+    model = ["26", 0];
+  }
   wf["6"].inputs.model = model;
 }
 
-// Shared ending: optional RIFE 2x frames, then MP4 (or animated WebP). Writes nodes 30, 8, 9.
-function addOutput(wf: Wf, decoded: [string, number], smooth?: boolean) {
+// Shared ending: optional colour match to the start image, the last frame saved as a lossless PNG (the next clip
+// starts from it), optional RIFE 2x frames, then MP4 (or animated WebP). Writes nodes 30-33, 8, 9.
+function addOutput(wf: Wf, decoded: [string, number], smooth?: boolean, extra: { ref?: [string, number]; length?: number } = {}) {
   let frames = decoded;
   let fps = FPS;
+  if (extra.ref && colorReady()) {
+    // Gentle by default: an undress clip legitimately changes the colour mix, so a full match would tint it.
+    wf["31"] = { class_type: "ColorMatch", inputs: { image_ref: extra.ref, image_target: frames, method: "mkl", strength: Number(process.env.COLORMATCH_STRENGTH || 0.3) } };
+    frames = ["31", 0];
+  }
+  if (extra.length) {
+    wf["32"] = { class_type: "ImageFromBatch", inputs: { image: frames, batch_index: extra.length - 1, length: 1 } };
+    wf["33"] = { class_type: "SaveImage", inputs: { images: ["32", 0], filename_prefix: "lab-last" } };
+  }
   if (smooth && smoothReady()) {
     wf["30"] = {
       class_type: "RIFE VFI",
@@ -113,7 +136,7 @@ export function wanFullWorkflow(o: {
   wf["80"] = { class_type: "KSamplerAdvanced", inputs: { model: ["50", 0], add_noise: "enable", noise_seed: o.seed, steps, ...sampler, positive: ["10", 0], negative: ["10", 1], latent_image: ["10", 2], start_at_step: 0, end_at_step: split, return_with_leftover_noise: "enable" } };
   wf["81"] = { class_type: "KSamplerAdvanced", inputs: { model: ["70", 0], add_noise: "disable", noise_seed: o.seed, steps, ...sampler, positive: ["10", 0], negative: ["10", 1], latent_image: ["80", 0], start_at_step: split, end_at_step: 10000, return_with_leftover_noise: "disable" } };
   wf["82"] = { class_type: "VAEDecode", inputs: { samples: ["81", 0], vae: ["4", 0] } };
-  addOutput(wf, ["82", 0], o.smooth);
+  addOutput(wf, ["82", 0], o.smooth, { ref: ["7", 0], length });
   return { workflow: wf, images: [{ name: "input.png", image: o.image }] };
 }
 
@@ -121,9 +144,11 @@ export function wanFullWorkflow(o: {
 // The file name and sampler settings come from env so they match whatever you put on the network volume.
 // Output is an H.264 MP4 (CreateVideo + SaveVideo; worker-comfyui returns it in output.images, tested 2026-12-04).
 // COMFY_OUTPUT=webp falls back to an animated WebP, which only previews on a Mac and isn't a real video file.
-export function wanAioWorkflow(o: { prompt: string; negative: string; seed: number; resolution: string; aspect: Aspect; seconds: number; image?: string; loras?: LoraUse[]; smooth?: boolean }) {
+export function wanAioWorkflow(o: { prompt: string; negative: string; seed: number; resolution: string; aspect: Aspect; seconds: number; image?: string; loras?: LoraUse[]; smooth?: boolean; steps?: number; sampler?: string }) {
   const [width, height] = SIZES[o.resolution]?.[o.aspect === "auto" ? "9:16" : o.aspect] ?? SIZES["480p"]["9:16"];
   const length = Math.min(161, Math.max(17, Math.round(o.seconds * FPS) + 1));
+  const steps = Math.min(12, Math.max(2, Math.round(o.steps || Number(process.env.COMFY_STEPS || 4))));
+  const samplerName = o.sampler && SAMPLERS.includes(o.sampler) ? o.sampler : process.env.COMFY_SAMPLER || "euler_ancestral";
   const wf: Wf = {
     // Separate image-to-video and text-to-video checkpoints (e.g. Rapid AIO v10); WAN_AIO_CKPT is the fallback for both.
     "1": { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: (o.image ? process.env.WAN_AIO_CKPT_I2V : process.env.WAN_AIO_CKPT_T2V) || process.env.WAN_AIO_CKPT || "wan2.2-aio.safetensors" } },
@@ -137,17 +162,17 @@ export function wanAioWorkflow(o: { prompt: string; negative: string; seed: numb
       class_type: "KSampler",
       inputs: {
         model: ["1", 0], positive: ["5", 0], negative: ["5", 1], latent_image: ["5", 2], seed: o.seed,
-        steps: Number(process.env.COMFY_STEPS || 4), cfg: Number(process.env.COMFY_CFG || 1),
-        sampler_name: process.env.COMFY_SAMPLER || "euler_ancestral", scheduler: process.env.COMFY_SCHEDULER || "beta", denoise: 1,
+        steps, cfg: Number(process.env.COMFY_CFG || 1),
+        sampler_name: samplerName, scheduler: process.env.COMFY_SCHEDULER || "beta", denoise: 1,
       },
     },
     "7": { class_type: "VAEDecode", inputs: { samples: ["6", 0], vae: ["1", 2] } },
   };
-  addOutput(wf, ["7", 0], o.smooth);
   if (o.image) {
     wf["4"] = { class_type: "LoadImage", inputs: { image: "input.png" } };
     wf["5"].inputs.start_image = ["4", 0];
   }
+  addOutput(wf, ["7", 0], o.smooth, { ref: o.image ? ["4", 0] : undefined, length });
   applyLoras(wf, o.loras);
   return { workflow: wf, images: o.image ? [{ name: "input.png", image: o.image }] : undefined };
 }

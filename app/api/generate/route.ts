@@ -3,10 +3,11 @@ import { NEGATIVE_PROMPT, NSFW_NEGATIVE } from "@/lib/presets";
 import { demoMode, falFetch, QUEUE } from "@/lib/fal";
 import { runpodFetch, runpodReady, wanAioWorkflow, wanFullWorkflow } from "@/lib/runpod";
 import { resolveLoras, withTriggers } from "@/lib/loras";
+import { track } from "@/lib/store";
 
 export const runtime = "nodejs";
 
-type Body = { backend?: "fal" | "runpod"; imageData?: string; imageUrl: string; prompt: string; model: string; resolution: Resolution; aspect: Aspect; seconds?: number; sound?: boolean; seed?: number; loras?: unknown; smooth?: boolean; accelHigh?: number; accelLow?: number };
+type Body = { backend?: "fal" | "runpod"; imageData?: string; imageUrl: string; prompt: string; model: string; resolution: Resolution; aspect: Aspect; seconds?: number; sound?: boolean; seed?: number; loras?: unknown; smooth?: boolean; accelHigh?: number; accelLow?: number; steps?: number; sampler?: string };
 
 // Starts one video job on fal's queue and returns at once; the browser polls /api/status.
 // (Videos take 1–5 minutes, longer than a Vercel function should wait.)
@@ -76,7 +77,7 @@ async function runpodJob(b: Body) {
   const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(2, Math.max(0, v)) : d);
   const input = full
     ? wanFullWorkflow({ prompt, negative: NSFW_NEGATIVE, seed, resolution, aspect: b.aspect, seconds, image: image!, loras, smooth: !!b.smooth, accelHigh: num(b.accelHigh, 0.5), accelLow: num(b.accelLow, 1) })
-    : wanAioWorkflow({ prompt, negative: NSFW_NEGATIVE, seed, resolution, aspect: b.aspect, seconds, image, loras, smooth: !!b.smooth });
+    : wanAioWorkflow({ prompt, negative: NSFW_NEGATIVE, seed, resolution, aspect: b.aspect, seconds, image, loras, smooth: !!b.smooth, steps: Number(b.steps) || undefined, sampler: typeof b.sampler === "string" ? b.sampler : undefined });
 
   if (!runpodReady()) return Response.json({ demo: true, requestId: `demo-${Date.now()}`, seed });
   const r = await runpodFetch("/run", { method: "POST", body: JSON.stringify({ input }) });
@@ -85,6 +86,7 @@ async function runpodJob(b: Body) {
     return Response.json({ error: "RunPod rejected the job", detail: r.body }, { status: 502 });
   }
   const id = (r.body as { id: string }).id;
-  console.log(`[generate] runpod queued ${id} model=${full ? "full" : "aio"} photo=${!!image} loras=${loras.length} smooth=${!!b.smooth}`);
+  track(id); // keep checking in the background and save the clip to ./outputs when it lands
+  console.log(`[generate] runpod queued ${id} model=${full ? "full" : "aio"} photo=${!!image} loras=${loras.length} smooth=${!!b.smooth} steps=${b.steps ?? "default"}`);
   return Response.json({ requestId: id, seed });
 }

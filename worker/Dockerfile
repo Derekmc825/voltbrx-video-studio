@@ -1,8 +1,10 @@
-# Custom RunPod Serverless worker: the stock ComfyUI worker + RIFE frame interpolation ("Smooth motion", 16 -> 32 fps).
-# Models (Wan checkpoints, LoRAs) still come from the network volume; this image only adds the node and the RIFE weights.
+# Custom RunPod Serverless worker: the stock ComfyUI worker plus
+#  - ComfyUI-Frame-Interpolation: RIFE ("Smooth motion", 16 -> 32 fps)
+#  - ComfyUI-KJNodes: WanVideoNAG (makes the negative prompt work at CFG 1) and ColorMatch (clip-to-clip colour drift)
+# Models (Wan checkpoints, LoRAs) still come from the network volume.
 FROM runpod/worker-comfyui:5.10.0-base
 
-RUN comfy-node-install comfyui-frame-interpolation
+RUN comfy-node-install comfyui-frame-interpolation comfyui-kjnodes
 
 # Bake the RIFE 4.7 weights in so cold starts don't download them (~20 MB). If the path guess fails,
 # the node downloads them itself on first use.

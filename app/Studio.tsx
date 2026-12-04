@@ -5,7 +5,7 @@ import { MODELS, RUNPOD_MODEL, RUNPOD_MODELS, getModel, runpodEstimate, lengthOf
 import { PRESETS, buildPrompt } from "@/lib/presets";
 import { IMAGE_MODELS, RUNPOD_IMAGE_MODEL, getImageModel } from "@/lib/imageModels";
 import type { Preset, PublicLora } from "@/lib/loras";
-import { BODY_FIELDS, describeBody, describeScene, wornBottom, wornTop, type Body } from "@/lib/body";
+import { BODY_FIELDS, describeBody, describeScene, stripClothes, wornBottom, wornTop, type Body } from "@/lib/body";
 import { expandPlan, itemLabel, stepAction, type PlanItem, type Step } from "@/lib/plan";
 import { BOTTOMS, DEFAULT_OUTFIT, FINALES, POSES, TOPS, holdAction, nextStage, stageAction, stages, stillWearing, type Outfit } from "@/lib/sequence";
 
@@ -36,6 +36,8 @@ type Job = {
   hold?: boolean; // the 3 s pause clip after that stage
   run?: string; // sequence run id: clips of one run can be combined into one video
   planIdx?: number; // step of the plan this clip was made for
+  lastFrame?: string; // the clip's final frame as a lossless PNG (saved by the worker); the next clip starts from it
+  steps?: number; // NSFW: sampling steps (4 = fast, 8 = realism)
   accelHigh?: number; // full Wan 2.2: lightx2v strengths
   accelLow?: number;
   thumb: string; // small data URL of the product photo
@@ -108,6 +110,11 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const [wiz, setWiz] = useState<number | null>(null);
   const [goal, setGoal] = useState<"clip" | "undress" | "plan">("undress");
   const [wizPick, setWizPick] = useState("");
+  // NSFW look: "fast" = 4 steps, "real" = 8 steps (more skin detail, about 2x the time per clip).
+  const [look, setLookState] = useState<"fast" | "real">("real");
+  const setLook = (l: "fast" | "real") => { setLookState(l); localStorage.setItem("vbx-look", l); };
+  useEffect(() => { if (localStorage.getItem("vbx-look") === "fast") setLookState("fast"); }, []);
+  const nsfwSteps = look === "real" ? 8 : 4;
   const [accel, setAccel] = useState<{ high: number; low: number }>({ high: 0.5, low: 1 });
   const [nsfw, setNsfw] = useState(false);
   const [media, setMediaState] = useState<"video" | "image">("video");
@@ -191,7 +198,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
         try {
           const r = await fetch("/api/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requestId: j.requestId, statusUrl: j.statusUrl, responseUrl: j.responseUrl, backend: j.backend }) });
           const s = await r.json();
-          if (s.state === "done") patch(j.id, { finishedAt: Date.now(), state: "done", videoUrl: s.videoUrl, images: s.images, seed: s.seed ?? j.seed, demo: s.demo, kind: s.kind, cost: s.cost, gpuSeconds: s.seconds });
+          if (s.state === "done") patch(j.id, { finishedAt: s.finishedAt ?? Date.now(), lastFrame: s.lastFrame, state: "done", videoUrl: s.videoUrl, images: s.images, seed: s.seed ?? j.seed, demo: s.demo, kind: s.kind, cost: s.cost, gpuSeconds: s.seconds });
           else if (s.state === "failed") patch(j.id, { finishedAt: Date.now(), state: "failed", error: typeof s.error === "string" ? s.error : JSON.stringify(s.error ?? "Failed").slice(0, 300) });
           else if (s.state !== j.state) patch(j.id, { state: s.state });
         } catch {}
@@ -215,12 +222,16 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const bodyText = nsfw ? describeBody(body, stepWear ?? (seqStage != null ? stillWearing(seqStage) : undefined)) : "";
   const sceneText = nsfw ? describeScene(body, !!file) : "";
   // Order: your idea, body & look, action wording, then the scene (last, so it wins over anything in the action).
-  const fullPrompt = nsfw ? [extra.trim(), bodyText, action.trim(), sceneText].filter(Boolean).join(" ") : extra.trim();
+  // In the undress sequence / a plan, the stages say what she's wearing, so "wearing ..." is dropped from the idea.
+  const ideaText = nsfw && (seqStage != null || stepWear != null) ? stripClothes(extra) : extra.trim();
+  // The scene / look sentences only ride along with real content (an idea, body picks or an action).
+  const hasCore = !!(ideaText || bodyText || action.trim());
+  const fullPrompt = nsfw ? (hasCore ? [ideaText, bodyText, action.trim(), sceneText].filter(Boolean).join(" ") : "") : extra.trim();
   const count = isImage ? (fullPrompt ? 1 : 0) : picked.length || (fullPrompt ? 1 : 0);
   const cost = useMemo(() => (isImage ? imgModel.price(imgCount) : count * model.price(resolution, secs, withSound)), [isImage, imgModel, imgCount, count, model, resolution, secs, withSound]);
   const needsPhoto = !isImage && !file && !model.t2vId;
   // Estimated cost shown on the Generate button. fal: list price. RunPod: GPU-seconds estimate x your rate, warm-cold.
-  const est = nsfw ? runpodEstimate({ media, resolution, seconds: secs, count: isImage ? imgCount : count, smooth: useSmooth }) : null;
+  const est = nsfw ? runpodEstimate({ media, resolution, seconds: secs, count: isImage ? imgCount : count, smooth: useSmooth, steps: nsfwSteps }) : null;
   const money = (v: number) => (v < 0.1 ? `$${v.toFixed(3).replace(/0$/, "")}` : `$${v.toFixed(2)}`);
   const costLabel = demo ? "free (demo)" : nsfw ? (gpuRate && est ? `~${money(est.warm * gpuRate)}–${money(est.cold * gpuRate)}` : "") : `~$${cost.toFixed(2)}`;
 
@@ -238,8 +249,11 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   }
 
   // "Continue from last frame": the clip's final frame becomes the start image, so step-by-step actions chain smoothly.
-  async function continueFrom(url: string, stage?: number, hold?: boolean, run?: string, pIdx?: number) {
+  async function continueFrom(url: string, stage?: number, hold?: boolean, run?: string, pIdx?: number, last?: string) {
     try {
+      let blob: Blob;
+      if (last) blob = await (await fetch(last)).blob(); // lossless frame saved by the worker
+      else {
       const v = document.createElement("video");
       v.muted = true; v.playsInline = true; v.crossOrigin = "anonymous"; v.preload = "auto"; v.src = url;
       await new Promise<void>((res, rej) => { v.onloadedmetadata = () => res(); v.onerror = () => rej(new Error("load")); });
@@ -248,7 +262,8 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
       const c = document.createElement("canvas");
       c.width = v.videoWidth; c.height = v.videoHeight;
       c.getContext("2d")!.drawImage(v, 0, 0);
-      const blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("frame"))), "image/png"));
+      blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("frame"))), "image/png"));
+      }
       onFile(new File([blob], "last-frame.png", { type: "image/png" }));
       setMedia("video");
       // Undress sequence: load the next stage, or after the last one, the "Then…" choice.
@@ -289,7 +304,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     const r = await fetch("/api/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ backend: base.backend, imageData, imageUrl: base.imageUrl, prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, sound: base.sound, seed, loras: base.loras, smooth: base.smooth, accelHigh: base.accelHigh, accelLow: base.accelLow }),
+      body: JSON.stringify({ backend: base.backend, imageData, imageUrl: base.imageUrl, prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, sound: base.sound, seed, loras: base.loras, smooth: base.smooth, steps: base.steps, accelHigh: base.accelHigh, accelLow: base.accelLow }),
     });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
@@ -320,7 +335,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
         await submitImage({ media: "image", presetName: nsfw && activeName ? activeName : file ? "Edit" : "Your prompt", prompt: fullPrompt, model: imgModel.id, resolution, aspect, seconds: 0, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], count: imgCount, strength, ...loraExtra }, imageData);
         return;
       }
-      const common = { model: model.id, resolution, aspect, seconds: secs, sound: withSound, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], ...(planIdx != null ? { run: seqRun, planIdx } : seqStage != null ? { stage: seqStage, hold: seqHold, run: seqRun } : {}), ...loraExtra, ...(useSmooth ? { smooth: true } : {}), ...(fullModel ? { accelHigh: accel.high, accelLow: accel.low } : {}) };
+      const common = { model: model.id, resolution, aspect, seconds: secs, sound: withSound, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], ...(planIdx != null ? { run: seqRun, planIdx } : seqStage != null ? { stage: seqStage, hold: seqHold, run: seqRun } : {}), ...loraExtra, ...(useSmooth ? { smooth: true } : {}), ...(nsfw ? { steps: nsfwSteps } : {}), ...(fullModel ? { accelHigh: accel.high, accelLow: accel.low } : {}) };
       if (!picked.length) {
         await submit({ ...common, presetName: nsfw && activeName ? activeName : "Your prompt", prompt: fullPrompt }, undefined, imageData);
       }
@@ -520,8 +535,8 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const wizClips = goal === "clip" ? 1 : planPreview.length;
   const wizSecs = goal === "clip" ? secs : planPreview.reduce((t, st) => t + stepAction(st, presetList, outfit, body).seconds, 0);
   const wizCost = gpuRate
-    ? (goal === "clip" ? runpodEstimate({ media: "video", resolution, seconds: secs, count: 1, smooth: useSmooth }).warm
-      : planPreview.reduce((t, st) => t + runpodEstimate({ media: "video", resolution, seconds: stepAction(st, presetList, outfit, body).seconds, count: 1, smooth: useSmooth }).warm, 0)) * gpuRate
+    ? (goal === "clip" ? runpodEstimate({ media: "video", resolution, seconds: secs, count: 1, smooth: useSmooth, steps: nsfwSteps }).warm
+      : planPreview.reduce((t, st) => t + runpodEstimate({ media: "video", resolution, seconds: stepAction(st, presetList, outfit, body).seconds, count: 1, smooth: useSmooth, steps: nsfwSteps }).warm, 0)) * gpuRate
     : 0;
   const wizard = wiz == null ? null : (
     <div className="wiz" role="dialog" aria-modal="true" aria-label="Guided setup" onKeyDown={(e) => { if (e.key === "Escape") setWiz(null); }}>
@@ -645,7 +660,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
           <h2 style={{ marginTop: 18 }}>2 · Your prompt</h2>
           <label className="field">
             <span>{nsfw ? "Your idea: who, where, what they're wearing" : isImage ? (file ? "What should change in the photo?" : "Describe the image: subject, setting, light, style") : "Describe the video: what moves, the camera, the light, the setting"}</span>
-            <textarea style={{ minHeight: nsfw ? 80 : 110 }} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder={nsfw ? "e.g. A 25-year-old woman with long dark hair in a sunny bedroom, wearing a white t-shirt and jeans, soft window light. Then pick a quick action below." : isImage ? (file ? "e.g. Put this shirt on a model walking downtown at golden hour; keep the print exactly the same." : "e.g. Flat lay of a black oversized tee with a pink and teal lightning bolt graphic on light concrete, soft daylight.") : "e.g. Camera slowly orbits the shirt on a mannequin in a dark studio, neon pink and teal rim light, light smoke drifting. The logo and print stay sharp and unchanged."} />
+            <textarea style={{ minHeight: nsfw ? 80 : 110 }} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder={nsfw ? "e.g. A 25-year-old woman with long dark hair, freckles, in a sunny bedroom. (For the undress sequence, set her clothes in Guided setup, not here.)" : isImage ? (file ? "e.g. Put this shirt on a model walking downtown at golden hour; keep the print exactly the same." : "e.g. Flat lay of a black oversized tee with a pink and teal lightning bolt graphic on light concrete, soft daylight.") : "e.g. Camera slowly orbits the shirt on a mannequin in a dark studio, neon pink and teal rim light, light smoke drifting. The logo and print stay sharp and unchanged."} />
           </label>
 
           {nsfw && (
@@ -828,6 +843,15 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
               </select>
             </label>
           </div>
+          {nsfw && (
+            <label className="field">
+              <span>Look</span>
+              <select value={look} onChange={(e) => setLook(e.target.value as "fast" | "real")}>
+                <option value="real">Realism: 8 steps, more skin detail, about 2x the time</option>
+                <option value="fast">Fast: 4 steps, quicker and cheaper, smoother look</option>
+              </select>
+            </label>
+          )}
           {model.length.kind === "slider" && (
             <label className="field">
               <span>Length: {secs} s</span>
@@ -940,18 +964,18 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                 </div>
                 <div className="job__body">
                   <b>{j.presetName}</b>
-                  <span className="job__meta">{j.media === "image" ? `${getImageModel(j.model)?.name} · ${j.aspect} · ${j.count ?? 1} image${(j.count ?? 1) === 1 ? "" : "s"}` : `${getModel(j.model)?.name} · ${j.resolution} · ${j.aspect} · ${j.seconds}s`}{j.sound ? " · sound" : ""}{j.smooth ? " · 32 fps" : ""}{j.loraNames?.length ? ` · ${j.loraNames.join(" + ")}` : ""}{j.t2v ? " · no photo" : ""}{j.media === "image" && !j.t2v ? " · edit" : ""}{j.seed != null ? ` · seed ${j.seed}` : ""}{j.cost != null ? ` · $${j.cost.toFixed(3)}` : ""}{j.gpuSeconds != null ? ` · ${Math.round(j.gpuSeconds)}s GPU` : ""}</span>
+                  <span className="job__meta">{j.media === "image" ? `${getImageModel(j.model)?.name} · ${j.aspect} · ${j.count ?? 1} image${(j.count ?? 1) === 1 ? "" : "s"}` : `${getModel(j.model)?.name} · ${j.resolution} · ${j.aspect} · ${j.seconds}s`}{j.sound ? " · sound" : ""}{j.smooth ? " · 32 fps" : ""}{j.steps ? ` · ${j.steps} steps` : ""}{j.loraNames?.length ? ` · ${j.loraNames.join(" + ")}` : ""}{j.t2v ? " · no photo" : ""}{j.media === "image" && !j.t2v ? " · edit" : ""}{j.seed != null ? ` · seed ${j.seed}` : ""}{j.cost != null ? ` · $${j.cost.toFixed(3)}` : ""}{j.gpuSeconds != null ? ` · ${Math.round(j.gpuSeconds)}s GPU` : ""}</span>
                   {j.finishedAt && <span className="job__took">{j.state === "failed" ? "Failed after" : "Took"} {clock(j.finishedAt - j.createdAt)}{j.gpuSeconds != null ? ` (GPU ${clock(j.gpuSeconds * 1000)}, the rest was queue / start-up)` : ""}</span>}
                   {j.error && <span className="err" style={{ marginTop: 0 }}>{j.error}</span>}
                   <div className="job__actions">
-                    {j.videoUrl && (j.videoUrl.startsWith("data:")
+                    {j.videoUrl && (j.videoUrl.startsWith("data:") || j.videoUrl.startsWith("/api/file/")
                       ? <a className="link" href={j.videoUrl} download={`clip-${j.id}.${j.kind === "image" ? "webp" : "mp4"}`}>Download</a>
                       : <a className="link" href={j.videoUrl} target="_blank" rel="noreferrer">Open / download</a>)}
                     {j.images?.map((u, i) => (
-                      <a key={i} className="link" href={u} {...(u.startsWith("data:") ? { download: `image-${j.id}-${i + 1}.png` } : { target: "_blank", rel: "noreferrer" })}>{j.images!.length > 1 ? `Image ${i + 1}` : "Open / download"}</a>
+                      <a key={i} className="link" href={u} {...(u.startsWith("data:") || u.startsWith("/api/file/") ? { download: `image-${j.id}-${i + 1}.png` } : { target: "_blank", rel: "noreferrer" })}>{j.images!.length > 1 ? `Image ${i + 1}` : "Open / download"}</a>
                     ))}
                     {j.images?.[0] && <button className="link" onClick={() => animate(j.images![0])}>Animate this</button>}
-                    {j.videoUrl && j.kind !== "image" && j.state === "done" && <button className="link" onClick={() => continueFrom(j.videoUrl!, j.stage, j.hold, j.run, j.planIdx)}>{j.planIdx != null && j.run === seqRun && planSteps[j.planIdx + 1] ? `Continue: ${planSteps[j.planIdx + 1].label}` : j.stage != null ? (!j.hold && outfit.pauses ? "Continue: 3 s pause" : "Continue: next stage") : "Continue from last frame"}</button>}
+                    {j.videoUrl && j.kind !== "image" && j.state === "done" && <button className="link" onClick={() => continueFrom(j.videoUrl!, j.stage, j.hold, j.run, j.planIdx, j.lastFrame)}>{j.planIdx != null && j.run === seqRun && planSteps[j.planIdx + 1] ? `Continue: ${planSteps[j.planIdx + 1].label}` : j.stage != null ? (!j.hold && outfit.pauses ? "Continue: 3 s pause" : "Continue: next stage") : "Continue from last frame"}</button>}
                     <button className="link" onClick={() => navigator.clipboard.writeText(j.prompt)}>Copy prompt</button>
                     {(j.state === "done" || j.state === "failed") && (j.imageUrl || j.t2v || j.demo) && !(j.backend === "runpod" && !j.t2v) && j.media !== "image" && (
                       <button className="link" onClick={() => submit({ ...j, error: undefined, videoUrl: undefined, seed: undefined })}>Try again</button>
@@ -962,7 +986,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
               </article>
             ))}
           </div>
-          <p className="note">{nsfw ? "Clips come back inside the page and are not kept after reload. Download the ones you keep." : "Videos are stored by fal.ai and links can expire. Download the ones you keep."}</p>
+          <p className="note">{nsfw ? "Clips and images are saved on your Mac in voltbrx-video-studio/outputs, and stay listed here after a reload." : "Videos are stored by fal.ai and links can expire. Download the ones you keep."}</p>
         </section>
       </div>
       {wizard}
