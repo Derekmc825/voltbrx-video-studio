@@ -106,6 +106,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const [planSteps, setPlanSteps] = useState<Step[]>([]); // the running plan
   const [planIdx, setPlanIdx] = useState<number | null>(null); // step loaded now
   const [stepWear, setStepWear] = useState<{ top: boolean; bottom: boolean } | null>(null);
+  const [runRef, setRunRef] = useState(""); // the plan's original start image (small), the colour reference for every clip
   // Guided setup pop-up
   const [wiz, setWiz] = useState<number | null>(null);
   const [goal, setGoal] = useState<"clip" | "undress" | "plan">("undress");
@@ -283,7 +284,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
       }
       // One-off undress stage: stage -> its 3 s pause (if on) -> next stage -> ... -> finale -> pause.
       if (stage != null) {
-        if (!hold && outfit.pauses) { applyStage(stage, true, run); return; }
+        if (!hold && outfit.pauses && stage !== 5) { applyStage(stage, true, run); return; }
         const nx = nextStage(stage, outfit, body);
         if (nx != null) applyStage(nx, false, run);
         else { setActivePreset(""); setAction(""); setSeqStage(null); setSeqHold(false); }
@@ -312,7 +313,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     const r = await fetch("/api/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ backend: base.backend, imageData, imageUrl: base.imageUrl, prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, sound: base.sound, seed, loras: base.loras, smooth: base.smooth, steps: base.steps, accelHigh: base.accelHigh, accelLow: base.accelLow }),
+      body: JSON.stringify({ backend: base.backend, imageData, imageUrl: base.imageUrl, prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, sound: base.sound, seed, loras: base.loras, smooth: base.smooth, steps: base.steps, refData: base.planIdx != null && runRef ? runRef : undefined, accelHigh: base.accelHigh, accelLow: base.accelLow }),
     });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
@@ -395,6 +396,8 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   function startPlan() {
     const steps = expandPlan(plan, presetList, outfit, body);
     if (!steps.length) return;
+    setRunRef("");
+    if (file) resize(file, 768, 0.9, "auto").then(toDataUrl).then(setRunRef).catch(() => {});
     setPlanSteps(steps);
     loadStep(0, steps, Math.random().toString(36).slice(2, 8));
     window.scrollTo({ top: 0, behavior: "smooth" });

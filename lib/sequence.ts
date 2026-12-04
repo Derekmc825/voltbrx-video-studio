@@ -4,17 +4,21 @@
 import { wornBottom, wornTop, type Body } from "@/lib/body";
 
 export type Outfit = { top: string; bottoms: string; pose: string; sunglasses: boolean; finale: string; then: string; pauses: boolean };
-export const DEFAULT_OUTFIT: Outfit = { top: "t-shirt", bottoms: "jeans", pose: "standing", sunglasses: false, finale: "turn", then: "", pauses: true };
+export const DEFAULT_OUTFIT: Outfit = { top: "t-shirt", bottoms: "jeans", pose: "standing", sunglasses: false, finale: "pose", then: "", pauses: true };
 
 export const TOPS: [string, string][] = [["t-shirt", "T-shirt"], ["tank top", "Tank top"], ["crop top", "Crop top"], ["button-up shirt", "Button-up shirt"], ["sweatshirt", "Sweatshirt / hoodie"], ["zip-up jacket", "Zip jacket"], ["dress", "Dress (one piece)"]];
 export const BOTTOMS: [string, string][] = [["jeans", "Jeans / pants"], ["shorts", "Shorts"], ["leggings", "Leggings"], ["skirt", "Skirt"], ["sweatpants", "Sweatpants"]];
 export const POSES: [string, string][] = [["standing", "Standing"], ["sit-stand", "Sitting, then stands up"], ["seated", "Sitting, stays seated"]];
-export const FINALES: [string, string][] = [["turn", "Slow turn all the way around"], ["bendfront", "Bend forward toward camera"], ["bendover", "Turn around and bend over"]];
+export const FINALES: [string, string][] = [["pose", "Casual posing (natural modeling)"], ["turn", "Slow turn all the way around"], ["bendfront", "Bend forward toward camera"], ["bendover", "Turn around and bend over"]];
 
 export type Stage = { n: number; label: string; enabled: boolean; why?: string };
 
-export const CAM = "Natural, continuous, unhurried movement.";
-export const REAL = "Natural unretouched skin: visible pores, fine lines, small blemishes and uneven skin tone.";
+// Every clip: one continuous shot, camera locked at full-body distance (test 12-04: the camera crept in until her
+// lower body left the frame, and the background drifted).
+export const CAM = "One continuous shot with natural, unhurried movement. The camera stays at the same distance with her whole body in frame from head to knees: no zooming in, no close-up, no cuts. The background stays exactly the same.";
+export const REAL = "Real amateur look: unretouched skin on her face and body with visible pores, a few small blemishes, faint redness and uneven tone; no makeup-smooth finish.";
+// Used once her chest is bare: natural shape, not implants.
+export const NATURAL_BREASTS = "Her breasts are natural, soft and slightly uneven, with real weight and a gentle slope; they hang and move with gravity, not round and firm like implants.";
 const L = (...p: [string, number][]) => p.map(([id, strength]) => ({ id, strength }));
 
 export function stages(o: Outfit, b: Body): Stage[] {
@@ -62,10 +66,19 @@ export function stateAfter(n: number, o: Outfit, b: Body): string {
 }
 
 // 3 s pause after a stage: same state, subtle movement only, nothing taken off or put on.
+// After the panties stage she has her back to the camera, so that pause is the turn back around.
 export function holdAction(n: number, o: Outfit, b: Body): { action: string; loras: { id: string; strength: number }[]; seconds: number } {
   const st = stateAfter(n, o, b);
+  const bare = /topless|naked/.test(st) ? ` ${NATURAL_BREASTS}` : "";
+  if (n === 4) {
+    return {
+      action: `Fully naked, she slowly turns back around to face the camera and stands relaxed, shifting her weight. She stays naked; nothing is put back on. ${CAM} ${REAL}${bare}`,
+      loras: L(["general", 0.5], ["boobphys", 0.6]),
+      seconds: 3,
+    };
+  }
   return {
-    action: `She stays exactly as she is now, ${st}, with only subtle natural movements: breathing, shifting her weight, a small glance at the camera, touching her hair. She does not take anything off and does not put anything back on; nothing about her clothing changes. ${CAM} ${REAL}`,
+    action: `She stays exactly as she is now, ${st}, standing and shifting her weight from one leg to the other, breathing, a small glance at the camera, one hand touching her hair. She does not take anything off and does not put anything back on; nothing about her clothing changes. ${CAM} ${REAL}${bare}`,
     loras: stageAction(n, o, b).loras,
     seconds: 3,
   };
@@ -80,6 +93,8 @@ export function stageAction(n: number, o: Outfit, b: Body): { action: string; lo
   const dress = top === "dress";
   // "it" for a thong / bikini bottom, "them" for panties / boyshorts / briefs
   const plural = (x: string) => /(panties|shorts|briefs|bottoms)$/.test(x);
+  // Subtle body movement while clothes come off (in a bra: the breasts shift slightly inside it).
+  const jiggle = bra ? "her breasts shifting subtly in her bra as she moves" : "her breasts moving subtly and naturally as she moves";
 
   if (n === 0) {
     const pose = o.pose === "sit-stand" ? "She is sitting, then calmly stands up. " : o.pose === "seated" ? "She stays seated the whole time. " : "She stands relaxed. ";
@@ -92,14 +107,13 @@ export function stageAction(n: number, o: Outfit, b: Body): { action: string; lo
   }
 
   if (n === 1) {
+    // Pull-overs: slow and continuous (test 12-04: the shirt "jumped" off).
+    const over = (g: string) => `She crosses her arms, takes hold of the bottom hem of her ${g} with both hands and slowly lifts it: up over her stomach, over her chest, then over her head, her arms rising and the fabric stretching and bunching, her hair falling back down as it comes free, in one slow continuous motion with no jump. She lowers her arms and drops it`;
     const how: Record<string, string> = {
-      "t-shirt": "She grabs the hem of her t-shirt with both hands and pulls it up and off over her head in one smooth motion, the fabric stretching and bunching, then tosses it aside",
-      "tank top": "She grabs the hem of her tank top and pulls it up and off over her head in one smooth motion, then tosses it aside",
-      "crop top": "She pulls her crop top up and off over her head in one smooth motion, then tosses it aside",
-      "button-up shirt": "She unbuttons her shirt from top to bottom, opens it and slides it off her shoulders and arms, letting it fall",
-      "sweatshirt": "She crosses her arms, grabs the hem of her sweatshirt and pulls the thick fabric up over her head, her hair falling back down, then drops it",
-      "zip-up jacket": "She unzips her jacket from top to bottom, opens it and slides it off her shoulders and arms, letting it fall",
-      dress: "She slides the straps of her dress off her shoulders and lets it slip down her body past her hips to the floor, then steps out of it",
+      "t-shirt": over("t-shirt"), "tank top": over("tank top"), "crop top": over("crop top"), "sweatshirt": over("sweatshirt"),
+      "button-up shirt": "She slowly unbuttons her shirt from top to bottom, one button at a time, opens it and slides it back off her shoulders and down her arms, letting it fall",
+      "zip-up jacket": "She slowly pulls the zipper of her jacket down from top to bottom, opens it and slides it back off her shoulders and down her arms, letting it fall",
+      dress: "She slides the straps of her dress off her shoulders one at a time and slowly eases it down her body with a small wiggle of her hips, past her hips to the floor, then steps out of it",
     };
     const what = dress ? "the dress" : `the ${top}`;
     let reveal: string;
@@ -108,31 +122,32 @@ export function stageAction(n: number, o: Outfit, b: Body): { action: string; lo
       const under = [bra, panties].filter(Boolean).join(" and ");
       reveal = under
         ? `, revealing her ${under}. From then on she stays in her underwear for the rest of the video; ${what} is gone and does not come back.`
-        : `, revealing her naked body. From then on she stays naked for the rest of the video; ${what} is gone and does not come back.`;
+        : `, revealing her naked body. ${NATURAL_BREASTS} From then on she stays naked for the rest of the video; ${what} is gone and does not come back.`;
       loras = under ? L(["boobphys", 0.5]) : L(["boobphys", 0.6], ["general", 0.4], ["anatomy", 0.4]);
     } else if (bra) {
-      reveal = `, revealing her ${bra}. From then on she stays in her ${bra} for the rest of the video; ${what} is gone and does not come back.`;
+      reveal = `, revealing her ${bra}, ${jiggle}. From then on she stays in her ${bra} for the rest of the video; ${what} is gone and does not come back.`;
       loras = L(["boobphys", 0.5]);
     } else {
-      reveal = `, revealing her bare breasts, which move naturally. From then on she stays topless for the rest of the video; ${what} is gone and does not come back.`;
+      reveal = `, revealing her bare breasts, which settle with a soft natural bounce. ${NATURAL_BREASTS} From then on she stays topless for the rest of the video; ${what} is gone and does not come back.`;
       loras = L(["boobphys", 0.6], ["general", 0.3]);
     }
     return { action: `${how[top] || how["t-shirt"]}${reveal} ${CAM} ${REAL}`, loras, seconds: 5 };
   }
 
   if (n === 2) {
+    // Slow reveal with a wiggle / small hop; no turn here (the turn belongs to the panties stage).
     const how: Record<string, string> = {
-      jeans: "She unbuttons her jeans and pushes them down over her hips, wiggling and doing a small hop to get them past her thighs, then steps out of them",
-      shorts: "She unbuttons her shorts and shimmies them down over her hips with a little wiggle, letting them drop, then steps out of them",
-      leggings: "She hooks her thumbs into the waistband of her leggings and peels them down her hips and thighs with a little shake, then steps out of them",
-      skirt: "She unzips her skirt and lets it drop to the floor, then steps out of it",
-      sweatpants: "She pushes her sweatpants down over her hips and lets them drop, then steps out of them",
+      jeans: "She unbuttons and unzips her jeans, hooks her thumbs into the waistband and slowly works them down, wiggling her hips from side to side to get them over her hips, with a small hop to get them past her thighs, then slides them down her legs and steps out of them one foot at a time",
+      shorts: "She unbuttons her shorts, hooks her thumbs into the waistband and slowly shimmies them down, wiggling her hips from side to side, then lets them drop and steps out of them",
+      leggings: "She hooks her thumbs into the waistband of her leggings and slowly peels them down, wiggling her hips from side to side to get the tight fabric over her hips and thighs, then steps out of them one foot at a time",
+      skirt: "She unzips her skirt at the side and slowly eases it down over her hips with a small wiggle, lets it drop to the floor and steps out of it",
+      sweatpants: "She hooks her thumbs into the waistband of her sweatpants and slowly pushes them down over her hips with a small wiggle, lets them drop and steps out of them",
     };
     const after = panties
       ? `She is now in her ${panties}; the ${bottoms} are gone and do not come back.`
       : `Her bottom half is now bare; the ${bottoms} are gone and do not come back.`;
     return {
-      action: `${how[bottoms] || how.jeans}. Then she turns around to show her back side, bending forward slightly, and turns back to face the camera. ${after} ${CAM} ${REAL}`,
+      action: `${how[bottoms] || how.jeans}, ${jiggle}. She stays facing the camera. ${after} ${CAM} ${REAL}`,
       loras: panties ? L(["boobphys", 0.5], ["general", 0.3]) : L(["general", 0.5], ["anatomy", 0.4], ["boobphys", 0.5]),
       seconds: 5,
     };
@@ -140,11 +155,12 @@ export function stageAction(n: number, o: Outfit, b: Body): { action: string; lo
 
   if (n === 3) {
     const braKind = b.bra || "";
-    const how = braKind === "bikini top" ? "She unties the strings of her bikini top behind her neck and back and lets it fall away"
-      : braKind === "sports bra" ? "She pulls her sports bra up and off over her head"
-      : "She reaches behind her back, unhooks her bra, slides the straps off her shoulders and drops it";
+    // Back-clasp bras: arms go behind her back (test 12-04: the model opened it at the front).
+    const how = braKind === "bikini top" ? "She reaches both hands behind her neck and unties the strings of her bikini top, then reaches behind her back to untie the lower strings, and lets it fall away"
+      : braKind === "sports bra" ? "She crosses her arms, takes hold of the band of her sports bra and slowly pulls it up and off over her head"
+      : "She reaches both arms behind her back, elbows out, and unhooks the clasp between her shoulder blades (the bra fastens at the back, not the front). The band loosens; she rolls her shoulders forward, slides the straps down her arms one at a time and lets the cups fall away from her chest";
     return {
-      action: `${how}, revealing her bare breasts, which settle and move naturally. She glances down, then back at the camera, with small natural movements. From then on she stays topless for the rest of the video; the bra is gone and does not come back. ${CAM} ${REAL}`,
+      action: `${how}, revealing her bare breasts, which drop slightly and settle with a soft, subtle natural bounce. ${NATURAL_BREASTS} She glances down, then back at the camera. From then on she stays topless for the rest of the video; the bra is gone and does not come back. ${CAM} ${REAL}`,
       loras: L(["boobphys", 0.7], ["general", 0.4]), seconds: 5,
     };
   }
@@ -152,20 +168,22 @@ export function stageAction(n: number, o: Outfit, b: Body): { action: string; lo
   if (n === 4) {
     const what = panties || "panties";
     const [it, are] = plural(what) ? ["them", "are"] : ["it", "is"];
+    // Wiggle, then turn away: pulled down from behind. The pause that follows is the turn back to the camera.
     return {
-      action: `Standing, she hooks her thumbs into the sides of her ${what} and slowly slides ${it} down her thighs and legs, bending forward, steps out of ${it} and stands back up, revealing her pubic area. From then on she is fully naked for the rest of the video; the ${what} ${are} gone and ${are === "is" ? "does" : "do"} not come back. ${CAM} ${REAL}`,
-      loras: L(["general", 0.5], ["anatomy", 0.6], ["boobphys", 0.4]), seconds: 5,
+      action: `She hooks her thumbs into the sides of her ${what}, gives her hips a small wiggle, then turns around so her back is to the camera and slowly slides ${it} down over her butt and down her thighs, bending forward slightly, seen from behind, and steps out of ${it} one foot at a time. She ends standing with her back to the camera, looking back over her shoulder. From then on she is fully naked for the rest of the video; the ${what} ${are} gone and ${are === "is" ? "does" : "do"} not come back. ${CAM} ${REAL}`,
+      loras: L(["general", 0.5], ["anatomy", 0.5], ["boobphys", 0.4]), seconds: 5,
     };
   }
 
   const fin: Record<string, string> = {
+    pose: "Fully naked and facing the camera, she models casually and naturally: she shifts her weight from one hip to the other, runs a hand through her hair, rests a hand on her hip, turns her shoulders a little to each side and gives a relaxed, easy smile.",
     turn: "Fully naked, she moves subtly and naturally, then slowly turns all the way around, showing her body from every side, and faces the camera again.",
     bendfront: "Fully naked, she leans toward the camera and bends forward at the waist, her breasts hanging and swaying naturally, then slowly stands back up.",
     bendover: "Fully naked, she turns around and slowly bends over, seen from behind, then looks back at the camera over her shoulder.",
   };
   return {
-    action: `${fin[o.finale] || fin.turn} She stays naked for the whole video. ${CAM} ${REAL}`,
-    loras: o.finale === "bendover" ? L(["general", 0.6], ["anatomy", 0.5], ["boobphys", 0.5]) : L(["general", 0.5], ["boobphys", 0.7]),
+    action: `${fin[o.finale] || fin.pose} She stays naked for the whole video. ${NATURAL_BREASTS} ${CAM} ${REAL}`,
+    loras: o.finale === "bendover" ? L(["general", 0.6], ["anatomy", 0.5], ["boobphys", 0.5]) : L(["general", 0.5], ["boobphys", 0.6]),
     seconds: 5,
   };
 }

@@ -113,8 +113,12 @@ export function runpodEstimate(o: { media: "video" | "image"; resolution: string
   let warm: number;
   if (o.media === "image") warm = 8 + 5 * Math.max(1, o.count);
   else {
+    // Measured on an RTX 4090: 81 frames at 720p / 8 steps = ~420 s, 49 frames = ~215 s (grows faster than the frame count);
+    // 480p / 4 steps / 81 frames = ~64 s. Steps scale the sampling part.
     const frames = Math.round(o.seconds * 16) + 1;
-    warm = (10 + frames * (o.resolution === "720p" ? 2.2 : 0.9) * ((o.steps || 4) / 4) + (o.smooth ? frames * 0.08 : 0)) * Math.max(1, o.count);
+    const k = o.resolution === "720p" ? 420 : 140;
+    const stepFactor = 0.35 + 0.65 * ((o.steps || 4) / 8);
+    warm = k * Math.pow(frames / 81, 1.3) * stepFactor * (o.smooth ? 1 : 0.95) * Math.max(1, o.count);
   }
   return { warm: Math.round(warm), cold: Math.round(warm + STARTUP) };
 }

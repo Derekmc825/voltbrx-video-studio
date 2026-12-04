@@ -68,12 +68,14 @@ function addOutput(wf: Wf, decoded: [string, number], smooth?: boolean, extra: {
   let fps = FPS;
   if (extra.ref && colorReady()) {
     // Gentle by default: an undress clip legitimately changes the colour mix, so a full match would tint it.
-    wf["31"] = { class_type: "ColorMatch", inputs: { image_ref: extra.ref, image_target: frames, method: "mkl", strength: Number(process.env.COLORMATCH_STRENGTH || 0.3) } };
+    wf["31"] = { class_type: "ColorMatch", inputs: { image_ref: extra.ref, image_target: frames, method: "mkl", strength: Number(process.env.COLORMATCH_STRENGTH || 0.5) } };
     frames = ["31", 0];
   }
   if (extra.length) {
+    // The hand-off frame gets a light sharpen: each encode/decode softens it a little, and that adds up over a chain.
     wf["32"] = { class_type: "ImageFromBatch", inputs: { image: frames, batch_index: extra.length - 1, length: 1 } };
-    wf["33"] = { class_type: "SaveImage", inputs: { images: ["32", 0], filename_prefix: "lab-last" } };
+    wf["35"] = { class_type: "ImageSharpen", inputs: { image: ["32", 0], sharpen_radius: 1, sigma: 0.6, alpha: Number(process.env.HANDOFF_SHARPEN || 0.35) } };
+    wf["33"] = { class_type: "SaveImage", inputs: { images: ["35", 0], filename_prefix: "lab-last" } };
   }
   if (smooth && smoothReady()) {
     wf["30"] = {
@@ -144,7 +146,7 @@ export function wanFullWorkflow(o: {
 // The file name and sampler settings come from env so they match whatever you put on the network volume.
 // Output is an H.264 MP4 (CreateVideo + SaveVideo; worker-comfyui returns it in output.images, tested 2026-12-04).
 // COMFY_OUTPUT=webp falls back to an animated WebP, which only previews on a Mac and isn't a real video file.
-export function wanAioWorkflow(o: { prompt: string; negative: string; seed: number; resolution: string; aspect: Aspect; seconds: number; image?: string; loras?: LoraUse[]; smooth?: boolean; steps?: number; sampler?: string }) {
+export function wanAioWorkflow(o: { prompt: string; negative: string; seed: number; resolution: string; aspect: Aspect; seconds: number; image?: string; loras?: LoraUse[]; smooth?: boolean; steps?: number; sampler?: string; ref?: string }) {
   const [width, height] = SIZES[o.resolution]?.[o.aspect === "auto" ? "9:16" : o.aspect] ?? SIZES["480p"]["9:16"];
   const length = Math.min(161, Math.max(17, Math.round(o.seconds * FPS) + 1));
   const steps = Math.min(12, Math.max(2, Math.round(o.steps || Number(process.env.COMFY_STEPS || 4))));
@@ -172,9 +174,12 @@ export function wanAioWorkflow(o: { prompt: string; negative: string; seed: numb
     wf["4"] = { class_type: "LoadImage", inputs: { image: "input.png" } };
     wf["5"].inputs.start_image = ["4", 0];
   }
-  addOutput(wf, ["7", 0], o.smooth, { ref: o.image ? ["4", 0] : undefined, length });
+  // Colour reference: the run's original start image when given (so colour can't drift clip to clip), else this clip's own.
+  if (o.ref) wf["34"] = { class_type: "LoadImage", inputs: { image: "ref.png" } };
+  addOutput(wf, ["7", 0], o.smooth, { ref: o.ref ? ["34", 0] : o.image ? ["4", 0] : undefined, length });
   applyLoras(wf, o.loras);
-  return { workflow: wf, images: o.image ? [{ name: "input.png", image: o.image }] : undefined };
+  const images = [...(o.image ? [{ name: "input.png", image: o.image }] : []), ...(o.ref ? [{ name: "ref.png", image: o.ref }] : [])];
+  return { workflow: wf, images: images.length ? images : undefined };
 }
 
 // Stills from the Wan 2.2 text-to-video checkpoint: a 1-frame "video". With a photo: encode it and re-sample

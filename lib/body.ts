@@ -18,6 +18,10 @@ export const BODY_FIELDS: BodyField[] = [
     ["night, moody low light", "Night"], ["neon lights", "Neon"], ["bright professional studio lighting", "Studio lights"], ["candlelight", "Candlelight"], ["harsh phone camera flash", "Phone flash"]] },
   { id: "age", label: "Age", group: "Person", options: [["18-22", "18–22"], ["mid 20s", "Mid 20s"], ["30s", "30s"], ["40s", "40s"], ["50s", "50s"], ["60s", "60s+"]] },
   { id: "ethnicity", label: "Ethnicity", group: "Person", options: o("White", "Black", "Latina", "East Asian", "South Asian", "Southeast Asian", "Middle Eastern", "Mixed") },
+  { id: "hairLen", label: "Hair length", group: "Person", options: o("Short", "Shoulder-length", "Long") },
+  { id: "hairStyle", label: "Hair type", group: "Person", options: o("Straight", "Wavy", "Curly") },
+  { id: "hairColor", label: "Hair color", group: "Person", options: o("Blonde", "Light brown", "Brown", "Black", "Red", "Grey") },
+  { id: "faceMarks", label: "Face details", group: "Person", options: [["freckles across her nose and cheeks", "Freckles"], ["a few small moles", "Moles"], ["a few small blemishes", "Blemishes"]] },
   { id: "complexion", label: "Complexion", group: "Person", options: o("Pale", "Fair", "Natural", "Tan", "Olive", "Dark") },
   { id: "build", label: "Body type", group: "Body", options: o("Slim", "Athletic", "Fit", "Natural", "Curvy", "Thick", "Plus-size") },
   { id: "breasts", label: "Breast size", group: "Body", options: o("Very small", "Small", "Medium", "Large", "Very large") },
@@ -68,8 +72,7 @@ const STYLE: Record<string, string> = {
 };
 
 // With a start image: keep her face and identity identical to the first frame.
-export const FACE_LOCK =
-  "Keep her face exactly identical to the first frame throughout: same face shape, eyes, eyebrows, nose, lips, teeth, skin tone, makeup and hairstyle. She is the same person in every frame; her identity and facial features never change.";
+export const FACE_LOCK = "She is the same person as in the first frame in every frame: identical face, features, hair length and hairstyle; her identity never changes.";
 
 export function describeScene(b: Body, hasImage: boolean): string {
   const loc = (b.location || "").trim();
@@ -110,6 +113,10 @@ export function describeBody(b: Body, keep: { top: boolean; bottom: boolean } = 
   const firstBits = [skin, build].filter(Boolean);
   if (person || firstBits.length) parts.push(`She is ${person || "a woman"}${firstBits.length ? ` with ${firstBits.join(" and ")}` : ""}.`);
 
+  // Fixed features, repeated in every clip so they don't drift (test 12-04: long hair became a bob by clip 3).
+  const hair = [g("hairLen"), g("hairStyle"), g("hairColor")].filter(Boolean).join(" ");
+  const marks = g("faceMarks");
+  if (hair || marks) parts.push(`She has ${[hair ? `${hair} hair` : "", marks].filter(Boolean).join(" and ")}.`);
   const breast = [g("breasts"), g("shape")].filter(Boolean).join(", ");
   const nip = !vis.chest ? "" : [g("areola") ? `${g("areola")} areolas` : "", g("nipple") ? `${g("nipple")} nipples` : ""].filter(Boolean).join(" and ");
   if (breast || nip) parts.push(`She has ${breast ? `${breast} breasts` : "breasts"}${nip ? ` with ${nip}` : ""}.`);
