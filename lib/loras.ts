@@ -22,6 +22,7 @@ export type Preset = {
   action?: string; // text added after your idea
   prompt?: string; // older presets: starter prompt (used only when your idea box is empty)
   seconds?: number; note?: string; custom?: boolean; // custom = saved by you (deletable)
+  body?: Record<string, string>; // Body & look picks saved with your preset
   model?: string; accelHigh?: number; accelLow?: number;
 };
 export type LoraPick = { id: string; strength: number };
@@ -52,7 +53,7 @@ export function listPresets(): Preset[] {
 }
 
 // Saves (or overwrites by name) one of your presets. Returns the full list.
-export function saveUserPreset(input: { name: unknown; loras: unknown; action?: unknown; seconds?: unknown }) {
+export function saveUserPreset(input: { name: unknown; loras: unknown; action?: unknown; seconds?: unknown; body?: unknown }) {
   const name = String(input.name ?? "").trim().slice(0, 40);
   if (!name) throw new Error("Give the preset a name");
   const known = listLoras();
@@ -64,7 +65,13 @@ export function saveUserPreset(input: { name: unknown; loras: unknown; action?: 
   const secs = Number(input.seconds);
   const mine = listUserPresets().filter((p) => p.name.toLowerCase() !== name.toLowerCase());
   const id = "my-" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) + "-" + Date.now().toString(36);
-  mine.push({ id, name, loras, action, ...(secs >= 2 && secs <= 10 ? { seconds: Math.round(secs) } : {}) });
+  const body: Record<string, string> = {};
+  if (input.body && typeof input.body === "object") {
+    for (const [k, v] of Object.entries(input.body as Record<string, unknown>)) {
+      if (/^[a-zA-Z]{1,20}$/.test(k) && typeof v === "string" && v.length <= 40) body[k] = v;
+    }
+  }
+  mine.push({ id, name, loras, action, ...(Object.keys(body).length ? { body } : {}), ...(secs >= 2 && secs <= 10 ? { seconds: Math.round(secs) } : {}) });
   fs.writeFileSync(USER_FILE(), JSON.stringify(mine.map(({ group: _g, custom: _c, ...p }) => p), null, 2));
   return listPresets();
 }

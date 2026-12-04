@@ -1,0 +1,87 @@
+// NSFW "Body & look" picker: each field is a dropdown; picks become one description sentence in the prompt.
+// "" = not set (the start image / your idea decides). Adults only: the youngest age option is 18–22.
+
+export type BodyField = { id: string; label: string; group: string; options: [value: string, label: string][] };
+
+const o = (...labels: string[]): [string, string][] => labels.map((l) => [l.toLowerCase(), l]);
+
+export const BODY_FIELDS: BodyField[] = [
+  { id: "age", label: "Age", group: "Person", options: [["18-22", "18–22"], ["mid 20s", "Mid 20s"], ["30s", "30s"], ["40s", "40s"], ["50s", "50s"], ["60s", "60s+"]] },
+  { id: "ethnicity", label: "Ethnicity", group: "Person", options: o("White", "Black", "Latina", "East Asian", "South Asian", "Southeast Asian", "Middle Eastern", "Mixed") },
+  { id: "complexion", label: "Complexion", group: "Person", options: o("Pale", "Fair", "Natural", "Tan", "Olive", "Dark") },
+  { id: "build", label: "Body type", group: "Body", options: o("Slim", "Athletic", "Fit", "Natural", "Curvy", "Thick", "Plus-size") },
+  { id: "breasts", label: "Breast size", group: "Body", options: o("Very small", "Small", "Medium", "Large", "Very large") },
+  { id: "shape", label: "Breast shape", group: "Body", options: o("Perky", "Natural", "Slightly sagging", "Sagging") },
+  { id: "areola", label: "Areola size", group: "Body", options: o("Small", "Medium", "Large") },
+  { id: "nipple", label: "Nipple color", group: "Body", options: o("Pink", "Rosy", "Light brown", "Dark brown") },
+  { id: "tan", label: "Tan lines", group: "Body", options: [["none", "No tan lines"], ["bikini", "Bikini tan lines"]] },
+  { id: "butt", label: "Butt", group: "Body", options: o("Small", "Medium", "Round", "Big") },
+  { id: "pubic", label: "Pubic hair", group: "Intimate", options: o("Shaved", "Stubble", "Trimmed", "Natural bush") },
+  { id: "pubicColor", label: "Pubic hair color", group: "Intimate", options: [["match", "Matches her hair"], ["dark", "Dark"], ["brown", "Brown"], ["blonde", "Blonde"], ["red", "Red"]] },
+  { id: "vulva", label: "Vulva type", group: "Intimate", options: [["visible", "Inner labia visible"], ["tucked", "Inner labia tucked (recessed)"], ["puffy", "Puffy mound"]] },
+  { id: "outer", label: "Outer lips", group: "Intimate", options: o("Small", "Full") },
+  { id: "labia", label: "Labia size", group: "Intimate", options: o("Small", "Medium", "Large") },
+  { id: "vcolor", label: "Color", group: "Intimate", options: o("Pink", "Muted rosy", "Brown") },
+  { id: "bra", label: "Bra / top", group: "Underwear", options: [["no bra", "No bra"], ["bikini top", "Bikini top"], ["push-up bra", "Push-up bra"], ["sports bra", "Sports bra"], ["demi bra", "Demi bra"], ["bralette", "Bralette"]] },
+  { id: "bottom", label: "Underwear", group: "Underwear", options: [["no panties", "None"], ["thong", "Thong"], ["g-string", "G-string"], ["cheeky panties", "Cheeky"], ["boyshorts", "Boyshorts"], ["bikini bottoms", "Bikini bottoms"], ["slim thong-style bikini bottoms", "Thong-style bikini"], ["briefs", "Briefs"]] },
+  { id: "material", label: "Material", group: "Underwear", options: o("Cotton", "Lace", "Satin", "Sheer mesh", "Ribbed") },
+  { id: "braColor", label: "Bra color", group: "Underwear", options: o("Black", "White", "Red", "Pink", "Nude", "Blue") },
+  { id: "bottomColor", label: "Underwear color", group: "Underwear", options: o("Black", "White", "Red", "Pink", "Nude", "Blue") },
+];
+
+export type Body = Record<string, string> & { matching?: string };
+
+const AGE: Record<string, string> = {
+  "18-22": "a young adult woman, around 20 years old",
+  "mid 20s": "a woman in her mid 20s",
+  "30s": "a woman in her 30s",
+  "40s": "a woman in her 40s, with subtle fine lines around her eyes",
+  "50s": "a mature woman in her 50s, with natural wrinkles and slightly loose skin",
+  "60s": "a mature woman in her 60s, with wrinkles, age spots and natural sag",
+};
+
+// Builds the description sentence from the picks ("" when nothing is picked).
+export function describeBody(b: Body): string {
+  const g = (k: string) => (b[k] || "").trim();
+  const parts: string[] = [];
+  const who = [g("ethnicity") === "mixed" ? "mixed-race" : g("ethnicity") === "white" ? "white" : g("ethnicity") ? g("ethnicity").replace(/\b\w/g, (c) => c.toUpperCase()) : ""]
+    .filter(Boolean).join(" ");
+  const age = AGE[g("age")];
+  const person = age ? (who ? age.replace(/woman/, `${who} woman`) : age) : who ? `a ${who} woman` : "";
+  const skin = g("complexion") ? `${g("complexion")} skin` : "";
+  const build = g("build") ? `a ${g("build")} build` : "";
+  const firstBits = [skin, build].filter(Boolean);
+  if (person || firstBits.length) parts.push(`She is ${person || "a woman"}${firstBits.length ? ` with ${firstBits.join(" and ")}` : ""}.`);
+
+  const breast = [g("breasts"), g("shape")].filter(Boolean).join(", ");
+  const nip = [g("areola") ? `${g("areola")} areolas` : "", g("nipple") ? `${g("nipple")} nipples` : ""].filter(Boolean).join(" and ");
+  if (breast || nip) parts.push(`She has ${breast ? `${breast} breasts` : "breasts"}${nip ? ` with ${nip}` : ""}.`);
+  if (g("tan") === "bikini") parts.push("She has visible bikini tan lines.");
+  if (g("tan") === "none") parts.push("Even skin tone, no tan lines.");
+  if (g("butt")) parts.push(`She has a ${g("butt")} butt.`);
+
+  if (g("pubic")) {
+    const col = g("pubicColor") === "match" || !g("pubicColor") ? "matching the hair on her head" : g("pubicColor");
+    parts.push(g("pubic") === "shaved" ? "Her pubic area is fully shaved and smooth." : `She has ${g("pubic")} pubic hair, ${col}.`);
+  }
+  const vulva = [
+    g("vulva") === "visible" ? "visible inner labia" : g("vulva") === "tucked" ? "inner labia tucked inside her outer lips" : g("vulva") === "puffy" ? "a puffy mound" : "",
+    g("outer") ? `${g("outer")} outer lips` : "",
+    g("labia") ? `${g("labia")} labia` : "",
+    g("vcolor") ? `${g("vcolor")} in color` : "",
+  ].filter(Boolean);
+  if (vulva.length) parts.push(`Her vulva has ${vulva.join(", ")}.`);
+
+  const mat = g("material");
+  const braColor = g("braColor");
+  const bottomColor = b.matching === "1" ? braColor || g("bottomColor") : g("bottomColor");
+  const top = g("bra") === "no bra" ? "no bra" : g("bra") ? [braColor, mat, g("bra")].filter(Boolean).join(" ") : "";
+  const bottom = g("bottom") === "no panties" ? "no panties" : g("bottom") ? [bottomColor, mat, g("bottom")].filter(Boolean).join(" ") : "";
+  if (top || bottom) {
+    const set = b.matching === "1" && top && bottom && top !== "no bra" && bottom !== "no panties" ? " as a matching set" : "";
+    // "a black lace thong", but "black lace boyshorts" / "no bra"
+    const art = (s: string) => (!s || s.startsWith("no ") || /(shorts|bottoms|briefs|panties)$/.test(s) ? s : `a ${s}`);
+    parts.push(`Underneath she wears ${[art(top), art(bottom)].filter(Boolean).join(" and ")}${set}.`);
+  }
+  return parts.join(" ");
+}

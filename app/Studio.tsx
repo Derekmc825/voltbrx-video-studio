@@ -5,6 +5,7 @@ import { MODELS, RUNPOD_MODEL, RUNPOD_MODELS, getModel, runpodEstimate, lengthOf
 import { PRESETS, buildPrompt } from "@/lib/presets";
 import { IMAGE_MODELS, RUNPOD_IMAGE_MODEL, getImageModel } from "@/lib/imageModels";
 import type { Preset, PublicLora } from "@/lib/loras";
+import { BODY_FIELDS, describeBody, type Body } from "@/lib/body";
 
 type JobState = "uploading" | "queued" | "running" | "done" | "failed";
 type Job = {
@@ -80,6 +81,9 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const [presetList, setPresetList] = useState<Preset[]>(presets);
   const [activePreset, setActivePreset] = useState("");
   const [action, setAction] = useState(""); // NSFW quick action text, added after your idea
+  const [body, setBodyState] = useState<Body>({}); // NSFW Body & look picks
+  const setBody = (b: Body) => { setBodyState(b); localStorage.setItem("vbx-body", JSON.stringify(b)); };
+  useEffect(() => { try { setBodyState(JSON.parse(localStorage.getItem("vbx-body") || "{}")); } catch {} }, []);
   const [accel, setAccel] = useState<{ high: number; low: number }>({ high: 0.5, low: 1 });
   const [nsfw, setNsfw] = useState(false);
   const [media, setMediaState] = useState<"video" | "image">("video");
@@ -184,7 +188,8 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const withSound = model.sound === "toggle" && sound;
   // Your prompt alone makes one video; each picked shot style makes one video (with your prompt added).
   // NSFW: your idea + the quick action's wording. SFW: your prompt as typed.
-  const fullPrompt = nsfw ? [extra.trim(), action.trim()].filter(Boolean).join(" ") : extra.trim();
+  const bodyText = nsfw ? describeBody(body) : "";
+  const fullPrompt = nsfw ? [extra.trim(), bodyText, action.trim()].filter(Boolean).join(" ") : extra.trim();
   const count = isImage ? (fullPrompt ? 1 : 0) : picked.length || (fullPrompt ? 1 : 0);
   const cost = useMemo(() => (isImage ? imgModel.price(imgCount) : count * model.price(resolution, secs, withSound)), [isImage, imgModel, imgCount, count, model, resolution, secs, withSound]);
   const needsPhoto = !isImage && !file && !model.t2vId;
@@ -281,14 +286,15 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     setAction(p.action ?? "");
     if (p.prompt && !extra.trim()) setExtra(p.prompt);
     if (p.seconds) setSeconds(p.seconds);
+    if (p.body) setBody(p.body);
     if (p.model && fullReady) { setNsfwModelId(p.model); setMedia("video"); }
     setAccel({ high: p.accelHigh ?? 0.5, low: p.accelLow ?? 1 });
     setActivePreset(p.id);
   }
   async function savePreset() {
-    const name = window.prompt("Name this preset (saves the LoRAs, strengths, action text and length):", activeName && presetList.find((p) => p.id === activePreset)?.custom ? activeName : "");
+    const name = window.prompt("Name this preset (saves the LoRAs, strengths, action text, length and Body & look):", activeName && presetList.find((p) => p.id === activePreset)?.custom ? activeName : "");
     if (!name?.trim()) return;
-    const r = await fetch("/api/presets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, loras: loraPayload, action, seconds: secs }) });
+    const r = await fetch("/api/presets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, loras: loraPayload, action, seconds: secs, body }) });
     const d = await r.json();
     if (!r.ok) { setError(d.error || "Could not save the preset"); return; }
     setPresetList(d.presets);
@@ -325,6 +331,42 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
             <span>{nsfw ? "Your idea: who, where, what they're wearing" : isImage ? (file ? "What should change in the photo?" : "Describe the image: subject, setting, light, style") : "Describe the video: what moves, the camera, the light, the setting"}</span>
             <textarea style={{ minHeight: nsfw ? 80 : 110 }} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder={nsfw ? "e.g. A 25-year-old woman with long dark hair in a sunny bedroom, wearing a white t-shirt and jeans, soft window light. Then pick a quick action below." : isImage ? (file ? "e.g. Put this shirt on a model walking downtown at golden hour; keep the print exactly the same." : "e.g. Flat lay of a black oversized tee with a pink and teal lightning bolt graphic on light concrete, soft daylight.") : "e.g. Camera slowly orbits the shirt on a mannequin in a dark studio, neon pink and teal rim light, light smoke drifting. The logo and print stay sharp and unchanged."} />
           </label>
+
+          {nsfw && (
+            <details className="body" open={Object.values(body).some(Boolean) || undefined}>
+              <summary>Body &amp; look <small className="opt">optional · "Any" = from the start image or your idea</small></summary>
+              {[...new Set(BODY_FIELDS.map((f) => f.group))].map((g) => (
+                <div key={g} className="body__group">
+                  <small>{g}</small>
+                  <div className="body__grid">
+                    {BODY_FIELDS.filter((f) => f.group === g).map((f) => (
+                      f.id === "bottomColor" && body.matching === "1" ? null : (
+                        <label key={f.id} className="body__f">
+                          <span>{f.label}</span>
+                          <select value={body[f.id] || ""} onChange={(e) => setBody({ ...body, [f.id]: e.target.value })}>
+                            <option value="">Any</option>
+                            {f.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                          </select>
+                        </label>
+                      )
+                    ))}
+                    {g === "Underwear" && (
+                      <label className="check body__f" style={{ alignSelf: "end" }}>
+                        <input type="checkbox" checked={body.matching === "1"} onChange={(e) => setBody({ ...body, matching: e.target.checked ? "1" : "" })} />
+                        <span>Matching set</span>
+                      </label>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {bodyText ? (
+                <>
+                  <p className="body__preview">{bodyText}</p>
+                  <button type="button" className="link" onClick={() => setBody({})}>Reset all to Any</button>
+                </>
+              ) : <p className="note" style={{ marginTop: 4 }}>Pick anything above; it's added to the prompt as one description.</p>}
+            </details>
+          )}
 
           {nsfw && presetList.length > 0 && (
             <div className="quick">
