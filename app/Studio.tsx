@@ -395,7 +395,7 @@ export default function Studio({ demo: falDemo, nsfwReady }: { demo: boolean; ns
                   ) : j.state === "done" && j.videoUrl && j.kind === "image" ? (
                     <img src={j.videoUrl} alt="" />
                   ) : j.state === "done" && j.videoUrl ? (
-                    <video src={j.videoUrl} controls loop muted playsInline autoPlay />
+                    <video src={j.videoUrl} controls loop muted playsInline preload="metadata" />
                   ) : (
                     j.thumb ? (
                       <img className={j.state === "done" && j.demo ? "demo" : ""} src={j.thumb} alt="" style={{ opacity: j.state === "done" ? 1 : 0.45 }} />
