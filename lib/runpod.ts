@@ -80,7 +80,7 @@ export function wanAioWorkflow(o: { prompt: string; negative: string; seed: numb
   if (o.smooth && smoothReady()) {
     wf["30"] = {
       class_type: "RIFE VFI",
-      inputs: { frames, ckpt_name: "rife47.pth", clear_cache_after_n_frames: 10, multiplier: 2, fast_mode: true, ensemble: true, scale_factor: 1 },
+      inputs: { frames, ckpt_name: "rife47.pth", clear_cache_after_n_frames: 10, multiplier: 2, fast_mode: true, ensemble: true, scale_factor: 1, dtype: "float32", torch_compile: false, batch_size: 1 },
     };
     frames = ["30", 0];
     fps = FPS * 2;
