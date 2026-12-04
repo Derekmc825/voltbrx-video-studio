@@ -1,12 +1,12 @@
 import { getModel, lengthOf, type Aspect, type Resolution } from "@/lib/models";
 import { NEGATIVE_PROMPT } from "@/lib/presets";
 import { demoMode, falFetch, QUEUE } from "@/lib/fal";
-import { runpodFetch, runpodReady, wanAioWorkflow } from "@/lib/runpod";
+import { runpodFetch, runpodReady, wanAioWorkflow, wanFullWorkflow } from "@/lib/runpod";
 import { resolveLoras, withTriggers } from "@/lib/loras";
 
 export const runtime = "nodejs";
 
-type Body = { backend?: "fal" | "runpod"; imageData?: string; imageUrl: string; prompt: string; model: string; resolution: Resolution; aspect: Aspect; seconds?: number; sound?: boolean; seed?: number; loras?: unknown; smooth?: boolean };
+type Body = { backend?: "fal" | "runpod"; imageData?: string; imageUrl: string; prompt: string; model: string; resolution: Resolution; aspect: Aspect; seconds?: number; sound?: boolean; seed?: number; loras?: unknown; smooth?: boolean; accelHigh?: number; accelLow?: number };
 
 // Starts one video job on fal's queue and returns at once; the browser polls /api/status.
 // (Videos take 1–5 minutes, longer than a Vercel function should wait.)
@@ -71,7 +71,12 @@ async function runpodJob(b: Body) {
   if (image && image.length > 7_000_000) return Response.json({ error: "Photo too large" }, { status: 413 });
   const loras = resolveLoras(b.loras, "video");
   const prompt = withTriggers(b.prompt.slice(0, 2000), loras);
-  const input = wanAioWorkflow({ prompt, negative: NEGATIVE_PROMPT, seed, resolution, aspect: b.aspect, seconds, image, loras, smooth: !!b.smooth });
+  const full = b.model === "runpod/wan22-full";
+  if (full && !image) return Response.json({ error: "Wan 2.2 full needs a start image" }, { status: 400 });
+  const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(2, Math.max(0, v)) : d);
+  const input = full
+    ? wanFullWorkflow({ prompt, negative: NEGATIVE_PROMPT, seed, resolution, aspect: b.aspect, seconds, image: image!, loras, smooth: !!b.smooth, accelHigh: num(b.accelHigh, 0.5), accelLow: num(b.accelLow, 1) })
+    : wanAioWorkflow({ prompt, negative: NEGATIVE_PROMPT, seed, resolution, aspect: b.aspect, seconds, image, loras, smooth: !!b.smooth });
 
   if (!runpodReady()) return Response.json({ demo: true, requestId: `demo-${Date.now()}`, seed });
   const r = await runpodFetch("/run", { method: "POST", body: JSON.stringify({ input }) });
@@ -80,6 +85,6 @@ async function runpodJob(b: Body) {
     return Response.json({ error: "RunPod rejected the job", detail: r.body }, { status: 502 });
   }
   const id = (r.body as { id: string }).id;
-  console.log(`[generate] runpod queued ${id} photo=${!!image} loras=${loras.length} smooth=${!!b.smooth}`);
+  console.log(`[generate] runpod queued ${id} model=${full ? "full" : "aio"} photo=${!!image} loras=${loras.length} smooth=${!!b.smooth}`);
   return Response.json({ requestId: id, seed });
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MODELS, RUNPOD_MODEL, getModel, lengthOf, type Aspect, type Resolution } from "@/lib/models";
+import { MODELS, RUNPOD_MODEL, RUNPOD_MODELS, getModel, lengthOf, type Aspect, type Resolution } from "@/lib/models";
 import { PRESETS, buildPrompt } from "@/lib/presets";
 import { IMAGE_MODELS, RUNPOD_IMAGE_MODEL, getImageModel } from "@/lib/imageModels";
 import type { Preset, PublicLora } from "@/lib/loras";
@@ -29,6 +29,8 @@ type Job = {
   loras?: { id: string; strength: number }[]; // NSFW: LoRAs used (ids + strengths)
   loraNames?: string[];
   smooth?: boolean; // NSFW clip: RIFE 32 fps
+  accelHigh?: number; // full Wan 2.2: lightx2v strengths
+  accelLow?: number;
   thumb: string; // small data URL of the product photo
   imageUrl: string; // fal storage URL (empty in demo mode)
   requestId?: string;
@@ -73,6 +75,8 @@ const toDataUrl = (b: Blob) =>
 export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets = [], smoothReady = false }: { demo: boolean; nsfwReady: boolean; loras?: PublicLora[]; presets?: Preset[]; smoothReady?: boolean }) {
   const [loraOn, setLoraOn] = useState<Record<string, number>>({}); // id -> strength, for the LoRAs switched on
   const [smooth, setSmooth] = useState(true);
+  const [nsfwModelId, setNsfwModelId] = useState(RUNPOD_MODEL.id);
+  const [accel, setAccel] = useState<{ high: number; low: number }>({ high: 0.5, low: 1 });
   const [nsfw, setNsfw] = useState(false);
   const [media, setMediaState] = useState<"video" | "image">("video");
   const [imgModelId, setImgModelId] = useState(IMAGE_MODELS[1].id);
@@ -98,7 +102,8 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
 
   const backend = nsfw ? "runpod" : "fal";
   const demo = nsfw ? !nsfwReady : falDemo;
-  const model = nsfw ? RUNPOD_MODEL : getModel(modelId) ?? MODELS[0];
+  const model = nsfw ? getModel(nsfwModelId) ?? RUNPOD_MODEL : getModel(modelId) ?? MODELS[0];
+  const fullModel = nsfw && model.id === "runpod/wan22-full";
   useEffect(() => {
     try { setLoraOn(JSON.parse(localStorage.getItem(LORAS) || "{}")); } catch {}
     setSmooth(localStorage.getItem(SMOOTH) !== "0");
@@ -199,7 +204,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     const r = await fetch("/api/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ backend: base.backend, imageData, imageUrl: base.imageUrl, prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, sound: base.sound, seed, loras: base.loras, smooth: base.smooth }),
+      body: JSON.stringify({ backend: base.backend, imageData, imageUrl: base.imageUrl, prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, sound: base.sound, seed, loras: base.loras, smooth: base.smooth, accelHigh: base.accelHigh, accelLow: base.accelLow }),
     });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
@@ -230,7 +235,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
         await submitImage({ media: "image", presetName: file ? "Edit" : "Your prompt", prompt: extra.trim(), model: imgModel.id, resolution, aspect, seconds: 0, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], count: imgCount, strength, ...loraExtra }, imageData);
         return;
       }
-      const common = { model: model.id, resolution, aspect, seconds: secs, sound: withSound, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], ...loraExtra, ...(useSmooth ? { smooth: true } : {}) };
+      const common = { model: model.id, resolution, aspect, seconds: secs, sound: withSound, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], ...loraExtra, ...(useSmooth ? { smooth: true } : {}), ...(fullModel ? { accelHigh: accel.high, accelLow: accel.low } : {}) };
       if (!picked.length) {
         await submit({ ...common, presetName: "Your prompt", prompt: extra.trim() }, undefined, imageData);
       }
@@ -346,7 +351,9 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
           <label className="field">
             <span>Model</span>
             {nsfw ? (
-              <select value={RUNPOD_MODEL.id} disabled><option value={RUNPOD_MODEL.id}>{RUNPOD_MODEL.name}</option></select>
+              <select value={model.id} onChange={(e) => setNsfwModelId(e.target.value)}>
+                {RUNPOD_MODELS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
             ) : (
               <select value={modelId} onChange={(e) => setModelId(e.target.value)}>
                 {MODELS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
@@ -403,6 +410,8 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                   if (!p) return;
                   saveLoras(Object.fromEntries(p.loras.filter((l) => loras.some((x) => x.id === l.id)).slice(0, 3).map((l) => [l.id, l.strength])));
                   if (p.prompt && !extra.trim()) setExtra(p.prompt);
+                  if (p.model) { setNsfwModelId(p.model); setMedia("video"); }
+                  setAccel({ high: p.accelHigh ?? 0.5, low: p.accelLow ?? 1 });
                 }}>
                   <option value="">Load a preset…</option>
                   {presets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -417,7 +426,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                   <div key={l.id} className="lora">
                     <label className="check">
                       <input type="checkbox" checked={on} disabled={full} onChange={() => { const n = { ...loraOn }; if (on) delete n[l.id]; else n[l.id] = l.strength ?? 0.8; saveLoras(n); }} />
-                      <span>{l.name}{l.trigger ? <small className="note"> · adds “{l.trigger}”</small> : null}</span>
+                      <span>{l.name}{fullModel && l.hasHigh ? <small className="note"> · High + Low</small> : null}{l.trigger ? <small className="note"> · adds “{l.trigger}”</small> : null}</span>
                     </label>
                     {on && (
                       <label className="lora__s">
@@ -441,7 +450,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
           <button className="go" disabled={!count || needsPhoto || busy} onClick={generate}>
             {busy ? "Starting…" : !count ? (isImage ? "Write a prompt" : "Write a prompt or pick a style") : isImage ? `Generate ${imgCount} image${imgCount === 1 ? "" : "s"}` : `Generate ${count} video${count === 1 ? "" : "s"}`}
           </button>
-          {needsPhoto && <p className="err">{model.name} needs a product photo. Add one, or pick another model.</p>}
+          {needsPhoto && <p className="err">{model.name} needs {nsfw ? "a start image" : "a product photo"}. Add one, or pick another model.</p>}
           <p className="cost">{nsfw ? `Billed by RunPod GPU time; each ${isImage ? "image" : "clip"} shows its cost when done.` : `Estimated cost ≈ $${cost.toFixed(2)} on fal.ai`} {demo && "(demo mode: free, no real video)"}</p>
           {error && <p className="err">{error}</p>}
         </section>

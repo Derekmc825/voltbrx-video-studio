@@ -84,3 +84,11 @@ never minors or anyone who looks underage, and no real, identifiable people with
 
 **Smooth motion** (RIFE, 16 → 32 fps): needs the custom worker image in `worker/Dockerfile` on the endpoint.
 Once the endpoint runs it, set `COMFY_RIFE=1` in `.env.local` and a "Smooth motion" checkbox appears.
+
+## NSFW: full Wan 2.2 (High + Low)
+
+Model picker in NSFW video: **Wan 2.2 AIO** (fast, one model) or **Wan 2.2 full (High + Low)** (image-to-video only).
+Full mode runs the High noise model for steps 0–4 and the Low noise model for 4–8 (euler/beta, cfg 1), with the
+lightx2v speed LoRAs (Wan 2.2 High on stage 1, Wan 2.1 480p on stage 2) and each LoRA's High file on stage 1 / Low file on stage 2
+(`fileHigh` / `file` in loras.local.json). Files on the volume: `diffusion_models/wan2.2_i2v_{high,low}_noise_14B_fp8_scaled`,
+`text_encoders/umt5_xxl_fp8_e4m3fn_scaled`, `vae/wan_2.1_vae`. Presets can set `model`, `accelHigh`, `accelLow`.

@@ -35,7 +35,7 @@ export const FPS = 16;
 export const smoothReady = () => process.env.COMFY_RIFE === "1";
 
 type Wf = Record<string, { class_type: string; inputs: Record<string, unknown> }>;
-type LoraUse = { file: string; strength: number };
+type LoraUse = { file: string; fileHigh?: string; strength: number };
 
 // Chains LoraLoaderModelOnly nodes after the checkpoint and points the sampler at the last one.
 function applyLoras(wf: Wf, loras: LoraUse[] = []) {
@@ -46,6 +46,75 @@ function applyLoras(wf: Wf, loras: LoraUse[] = []) {
     model = [id, 0];
   });
   wf["6"].inputs.model = model;
+}
+
+// Shared ending: optional RIFE 2x frames, then MP4 (or animated WebP). Writes nodes 30, 8, 9.
+function addOutput(wf: Wf, decoded: [string, number], smooth?: boolean) {
+  let frames = decoded;
+  let fps = FPS;
+  if (smooth && smoothReady()) {
+    wf["30"] = {
+      class_type: "RIFE VFI",
+      inputs: { frames, ckpt_name: "rife47.pth", clear_cache_after_n_frames: 10, multiplier: 2, fast_mode: true, ensemble: true, scale_factor: 1, dtype: "float32", torch_compile: false, batch_size: 1 },
+    };
+    frames = ["30", 0];
+    fps = FPS * 2;
+  }
+  if (process.env.COMFY_OUTPUT === "webp") {
+    wf["8"] = { class_type: "SaveAnimatedWEBP", inputs: { images: frames, filename_prefix: "lab", fps, lossless: false, quality: 85, method: "default" } };
+  } else {
+    wf["9"] = { class_type: "CreateVideo", inputs: { images: frames, fps } };
+    wf["8"] = { class_type: "SaveVideo", inputs: { video: ["9", 0], filename_prefix: "lab", format: "mp4", codec: "h264" } };
+  }
+}
+
+// Full Wan 2.2 image-to-video, the way most Wan 2.2 LoRAs are made to be used: High noise model for the first half of
+// the steps, Low noise model for the rest. Each stage gets the lightx2v speed LoRA plus its half of every LoRA pair
+// (High file on stage 1, Low file on stage 2). Files live on the volume in diffusion_models / text_encoders / vae / loras.
+export function wanFullWorkflow(o: {
+  prompt: string; negative: string; seed: number; resolution: string; aspect: Aspect; seconds: number; image: string;
+  loras?: LoraUse[]; smooth?: boolean; accelHigh?: number; accelLow?: number;
+}) {
+  const [width, height] = SIZES[o.resolution]?.[o.aspect === "auto" ? "9:16" : o.aspect] ?? SIZES["480p"]["9:16"];
+  const length = Math.min(161, Math.max(17, Math.round(o.seconds * FPS) + 1));
+  const steps = Number(process.env.WAN_FULL_STEPS || 8);
+  const sampler = { cfg: 1, sampler_name: process.env.WAN_FULL_SAMPLER || "euler", scheduler: process.env.WAN_FULL_SCHEDULER || "beta" };
+  const wf: Wf = {
+    "1": { class_type: "UNETLoader", inputs: { unet_name: process.env.WAN_FULL_HIGH || "wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors", weight_dtype: "default" } },
+    "2": { class_type: "UNETLoader", inputs: { unet_name: process.env.WAN_FULL_LOW || "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors", weight_dtype: "default" } },
+    "3": { class_type: "CLIPLoader", inputs: { clip_name: process.env.WAN_FULL_TEXT || "umt5_xxl_fp8_e4m3fn_scaled.safetensors", type: "wan", device: "default" } },
+    "4": { class_type: "VAELoader", inputs: { vae_name: process.env.WAN_FULL_VAE || "wan_2.1_vae.safetensors" } },
+    "5": { class_type: "CLIPTextEncode", inputs: { text: o.prompt, clip: ["3", 0] } },
+    "6": { class_type: "CLIPTextEncode", inputs: { text: o.negative, clip: ["3", 0] } },
+    "7": { class_type: "LoadImage", inputs: { image: "input.png" } },
+    "10": { class_type: "WanImageToVideo", inputs: { positive: ["5", 0], negative: ["6", 0], vae: ["4", 0], start_image: ["7", 0], width, height, length, batch_size: 1 } },
+  };
+  const chain = (start: [string, number], first: number, items: { file: string; strength: number }[]) => {
+    let model = start;
+    items.filter((l) => l.file && l.strength > 0).slice(0, 5).forEach((l, i) => {
+      const id = String(first + i);
+      wf[id] = { class_type: "LoraLoaderModelOnly", inputs: { model, lora_name: l.file, strength_model: l.strength } };
+      model = [id, 0];
+    });
+    return model;
+  };
+  const user = (o.loras || []).slice(0, 3);
+  const high = chain(["1", 0], 40, [
+    { file: process.env.WAN_ACCEL_HIGH || "Wan_2_2_I2V_A14B_HIGH_lightx2v_4step_lora_v1030_rank_64_bf16.safetensors", strength: o.accelHigh ?? 0.5 },
+    ...user.filter((l) => l.fileHigh).map((l) => ({ file: l.fileHigh!, strength: l.strength })),
+  ]);
+  const low = chain(["2", 0], 60, [
+    { file: process.env.WAN_ACCEL_LOW || "wan21-lightx2v-i2v-14b-480p-cfg-step-distill-rank256-bf16.safetensors", strength: o.accelLow ?? 1 },
+    ...user.map((l) => ({ file: l.file, strength: l.strength })),
+  ]);
+  wf["50"] = { class_type: "ModelSamplingSD3", inputs: { model: high, shift: 8 } };
+  wf["70"] = { class_type: "ModelSamplingSD3", inputs: { model: low, shift: 8 } };
+  const split = Math.floor(steps / 2);
+  wf["80"] = { class_type: "KSamplerAdvanced", inputs: { model: ["50", 0], add_noise: "enable", noise_seed: o.seed, steps, ...sampler, positive: ["10", 0], negative: ["10", 1], latent_image: ["10", 2], start_at_step: 0, end_at_step: split, return_with_leftover_noise: "enable" } };
+  wf["81"] = { class_type: "KSamplerAdvanced", inputs: { model: ["70", 0], add_noise: "disable", noise_seed: o.seed, steps, ...sampler, positive: ["10", 0], negative: ["10", 1], latent_image: ["80", 0], start_at_step: split, end_at_step: 10000, return_with_leftover_noise: "disable" } };
+  wf["82"] = { class_type: "VAEDecode", inputs: { samples: ["81", 0], vae: ["4", 0] } };
+  addOutput(wf, ["82", 0], o.smooth);
+  return { workflow: wf, images: [{ name: "input.png", image: o.image }] };
 }
 
 // ComfyUI API-format graph for a single-file Wan 2.2 "all-in-one" checkpoint (model + text encoder + VAE in one file).
@@ -73,24 +142,8 @@ export function wanAioWorkflow(o: { prompt: string; negative: string; seed: numb
       },
     },
     "7": { class_type: "VAEDecode", inputs: { samples: ["6", 0], vae: ["1", 2] } },
-    "8": { class_type: "SaveAnimatedWEBP", inputs: { images: ["7", 0], filename_prefix: "lab", fps: FPS, lossless: false, quality: 85, method: "default" } },
   };
-  let frames: [string, number] = ["7", 0];
-  let fps = FPS;
-  if (o.smooth && smoothReady()) {
-    wf["30"] = {
-      class_type: "RIFE VFI",
-      inputs: { frames, ckpt_name: "rife47.pth", clear_cache_after_n_frames: 10, multiplier: 2, fast_mode: true, ensemble: true, scale_factor: 1, dtype: "float32", torch_compile: false, batch_size: 1 },
-    };
-    frames = ["30", 0];
-    fps = FPS * 2;
-  }
-  wf["8"].inputs.images = frames;
-  wf["8"].inputs.fps = fps;
-  if (process.env.COMFY_OUTPUT !== "webp") {
-    wf["9"] = { class_type: "CreateVideo", inputs: { images: frames, fps } };
-    wf["8"] = { class_type: "SaveVideo", inputs: { video: ["9", 0], filename_prefix: "lab", format: "mp4", codec: "h264" } };
-  }
+  addOutput(wf, ["7", 0], o.smooth);
   if (o.image) {
     wf["4"] = { class_type: "LoadImage", inputs: { image: "input.png" } };
     wf["5"].inputs.start_image = ["4", 0];

@@ -80,8 +80,22 @@ export const RUNPOD_MODEL: ModelInfo = {
   price: () => 0,
 };
 
+// Full Wan 2.2 image-to-video: separate High + Low noise models, 8 steps split 4/4, lightx2v speed LoRAs.
+// Higher quality and runs High/Low LoRA pairs as their makers intended. Needs a start image.
+export const RUNPOD_FULL_MODEL: ModelInfo = {
+  id: "runpod/wan22-full",
+  family: "runpod",
+  name: "Your RunPod · Wan 2.2 full (High + Low)",
+  note: "Two-stage Wan 2.2 image-to-video with High + Low LoRA pairs. Better quality, about 2x slower. Needs a start image.",
+  resolutions: ["480p", "720p"],
+  length: { kind: "slider", fps: 16, max: 10 },
+  sound: "none",
+  price: () => 0,
+};
+export const RUNPOD_MODELS = [RUNPOD_MODEL, RUNPOD_FULL_MODEL];
+
 export function getModel(id: string): ModelInfo | undefined {
-  return MODELS.find((m) => m.id === id) ?? (id === RUNPOD_MODEL.id ? RUNPOD_MODEL : undefined);
+  return MODELS.find((m) => m.id === id) ?? RUNPOD_MODELS.find((m) => m.id === id);
 }
 
 export function lengthOf(m: ModelInfo, seconds: number): number {
