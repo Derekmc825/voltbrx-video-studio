@@ -17,7 +17,7 @@ type Job = {
   sound?: boolean;
   t2v?: boolean; // made from the prompt only, no photo
   backend?: "fal" | "runpod";
-  kind?: "video" | "image"; // RunPod clips come back as animated WebP (an image)
+  kind?: "video" | "image"; // "image" = old animated-WebP RunPod clips; new ones are MP4 video
   cost?: number; // RunPod: actual cost from GPU seconds
   gpuSeconds?: number;
   expired?: boolean;

@@ -61,7 +61,7 @@ never minors or anyone who looks underage, and no real, identifiable people with
 
 ### How it works / limits
 - The app sends a ComfyUI API workflow to `/run` and polls `/status/{id}`.
-- `worker-comfyui` only returns image outputs, so clips come back as **animated WebP** (`SaveAnimatedWEBP`).
+- Clips come back as **H.264 MP4** (ComfyUI `CreateVideo` + `SaveVideo`), which plays in QuickTime and uploads anywhere. `COMFY_OUTPUT=webp` switches back to animated WebP (Mac only previews it, choppy).
   They arrive inside the page and are **not kept after reload** — download the ones you keep.
 - The first clip after a pause waits for the GPU to start and load the model (cold start), so it's slower and costs a bit more.
 - A start image is optional; without one the clip is made from the prompt alone.

@@ -32,7 +32,8 @@ export const FPS = 16;
 
 // ComfyUI API-format graph for a single-file Wan 2.2 "all-in-one" checkpoint (model + text encoder + VAE in one file).
 // The file name and sampler settings come from env so they match whatever you put on the network volume.
-// Output is an animated WebP: worker-comfyui only returns "images" outputs, and SaveAnimatedWEBP reports as one.
+// Output is an H.264 MP4 (CreateVideo + SaveVideo; worker-comfyui returns it in output.images, tested 2026-12-04).
+// COMFY_OUTPUT=webp falls back to an animated WebP, which only previews on a Mac and isn't a real video file.
 export function wanAioWorkflow(o: { prompt: string; negative: string; seed: number; resolution: string; aspect: Aspect; seconds: number; image?: string }) {
   const [width, height] = SIZES[o.resolution]?.[o.aspect === "auto" ? "9:16" : o.aspect] ?? SIZES["480p"]["9:16"];
   const length = Math.min(161, Math.max(17, Math.round(o.seconds * FPS) + 1));
@@ -56,9 +57,7 @@ export function wanAioWorkflow(o: { prompt: string; negative: string; seed: numb
     "7": { class_type: "VAEDecode", inputs: { samples: ["6", 0], vae: ["1", 2] } },
     "8": { class_type: "SaveAnimatedWEBP", inputs: { images: ["7", 0], filename_prefix: "lab", fps: FPS, lossless: false, quality: 85, method: "default" } },
   };
-  // COMFY_OUTPUT=mp4: real MP4 via ComfyUI's CreateVideo + SaveVideo. Untested with worker-comfyui (it only returns
-  // "images" outputs); if MP4 jobs finish with no clip, go back to the default animated WebP.
-  if (process.env.COMFY_OUTPUT === "mp4") {
+  if (process.env.COMFY_OUTPUT !== "webp") {
     wf["9"] = { class_type: "CreateVideo", inputs: { images: ["7", 0], fps: FPS } };
     wf["8"] = { class_type: "SaveVideo", inputs: { video: ["9", 0], filename_prefix: "lab", format: "mp4", codec: "h264" } };
   }
