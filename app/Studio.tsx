@@ -76,6 +76,9 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const [loraOn, setLoraOn] = useState<Record<string, number>>({}); // id -> strength, for the LoRAs switched on
   const [smooth, setSmooth] = useState(true);
   const [nsfwModelId, setNsfwModelId] = useState(RUNPOD_MODEL.id);
+  const [presetList, setPresetList] = useState<Preset[]>(presets);
+  const [activePreset, setActivePreset] = useState("");
+  const [action, setAction] = useState(""); // NSFW quick action text, added after your idea
   const [accel, setAccel] = useState<{ high: number; low: number }>({ high: 0.5, low: 1 });
   const [nsfw, setNsfw] = useState(false);
   const [media, setMediaState] = useState<"video" | "image">("video");
@@ -169,7 +172,9 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const secs = lengthOf(model, seconds); // the length this model will actually make
   const withSound = model.sound === "toggle" && sound;
   // Your prompt alone makes one video; each picked shot style makes one video (with your prompt added).
-  const count = isImage ? (extra.trim() ? 1 : 0) : picked.length || (extra.trim() ? 1 : 0);
+  // NSFW: your idea + the quick action's wording. SFW: your prompt as typed.
+  const fullPrompt = nsfw ? [extra.trim(), action.trim()].filter(Boolean).join(" ") : extra.trim();
+  const count = isImage ? (fullPrompt ? 1 : 0) : picked.length || (fullPrompt ? 1 : 0);
   const cost = useMemo(() => (isImage ? imgModel.price(imgCount) : count * model.price(resolution, secs, withSound)), [isImage, imgModel, imgCount, count, model, resolution, secs, withSound]);
   const needsPhoto = !isImage && !file && !model.t2vId;
 
@@ -232,12 +237,12 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
         imageUrl = u.demo ? "demo-photo" : u.url; // demo: don't keep the big data URL
       }
       if (isImage) {
-        await submitImage({ media: "image", presetName: file ? "Edit" : "Your prompt", prompt: extra.trim(), model: imgModel.id, resolution, aspect, seconds: 0, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], count: imgCount, strength, ...loraExtra }, imageData);
+        await submitImage({ media: "image", presetName: nsfw && activeName ? activeName : file ? "Edit" : "Your prompt", prompt: fullPrompt, model: imgModel.id, resolution, aspect, seconds: 0, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], count: imgCount, strength, ...loraExtra }, imageData);
         return;
       }
       const common = { model: model.id, resolution, aspect, seconds: secs, sound: withSound, thumb, imageUrl, t2v: !file, backend: backend as Job["backend"], ...loraExtra, ...(useSmooth ? { smooth: true } : {}), ...(fullModel ? { accelHigh: accel.high, accelLow: accel.low } : {}) };
       if (!picked.length) {
-        await submit({ ...common, presetName: "Your prompt", prompt: extra.trim() }, undefined, imageData);
+        await submit({ ...common, presetName: nsfw && activeName ? activeName : "Your prompt", prompt: fullPrompt }, undefined, imageData);
       }
       for (const pid of picked) {
         const preset = PRESETS.find((p) => p.id === pid)!;
@@ -252,6 +257,35 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
 
   // Each mode shows only its own clips.
   const shown = jobs.filter((j) => (j.backend ?? "fal") === backend && (j.media ?? "video") === media);
+
+  // Quick actions: one click sets the LoRAs, strengths, action wording (and length, if the preset has one).
+  const activeName = presetList.find((p) => p.id === activePreset)?.name ?? "";
+  function applyPreset(p: Preset) {
+    if (p.id === activePreset) { setActivePreset(""); setAction(""); saveLoras({}); return; }
+    saveLoras(Object.fromEntries(p.loras.filter((l) => loras.some((x) => x.id === l.id)).slice(0, 3).map((l) => [l.id, l.strength])));
+    setAction(p.action ?? "");
+    if (p.prompt && !extra.trim()) setExtra(p.prompt);
+    if (p.seconds) setSeconds(p.seconds);
+    if (p.model && fullReady) { setNsfwModelId(p.model); setMedia("video"); }
+    setAccel({ high: p.accelHigh ?? 0.5, low: p.accelLow ?? 1 });
+    setActivePreset(p.id);
+  }
+  async function savePreset() {
+    const name = window.prompt("Name this preset (saves the LoRAs, strengths, action text and length):", activeName && presetList.find((p) => p.id === activePreset)?.custom ? activeName : "");
+    if (!name?.trim()) return;
+    const r = await fetch("/api/presets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, loras: loraPayload, action, seconds: secs }) });
+    const d = await r.json();
+    if (!r.ok) { setError(d.error || "Could not save the preset"); return; }
+    setPresetList(d.presets);
+    setActivePreset(d.presets.find((p: Preset) => p.custom && p.name.toLowerCase() === name.trim().toLowerCase())?.id ?? "");
+  }
+  async function deletePreset(p: Preset) {
+    if (!confirm(`Delete your preset "${p.name}"?`)) return;
+    const r = await fetch("/api/presets", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: p.id }) });
+    const d = await r.json();
+    if (r.ok) { setPresetList(d.presets); if (activePreset === p.id) setActivePreset(""); }
+  }
+  const presetGroups = [...new Set(presetList.map((p) => p.group || "Presets"))];
 
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
@@ -273,9 +307,35 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
         <section className="panel">
           <h2>1 · Your prompt</h2>
           <label className="field">
-            <span>{isImage ? (file ? "What should change in the photo?" : "Describe the image: subject, setting, light, style") : "Describe the video: what moves, the camera, the light, the setting"}</span>
-            <textarea style={{ minHeight: 110 }} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder={isImage ? (file ? "e.g. Put this shirt on a model walking downtown at golden hour; keep the print exactly the same." : "e.g. Flat lay of a black oversized tee with a pink and teal lightning bolt graphic on light concrete, soft daylight.") : "e.g. Camera slowly orbits the shirt on a mannequin in a dark studio, neon pink and teal rim light, light smoke drifting. The logo and print stay sharp and unchanged."} />
+            <span>{nsfw ? "Your idea: who, where, what they're wearing" : isImage ? (file ? "What should change in the photo?" : "Describe the image: subject, setting, light, style") : "Describe the video: what moves, the camera, the light, the setting"}</span>
+            <textarea style={{ minHeight: nsfw ? 80 : 110 }} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder={nsfw ? "e.g. A 25-year-old woman with long dark hair in a sunny bedroom, wearing a white t-shirt and jeans, soft window light. Then pick a quick action below." : isImage ? (file ? "e.g. Put this shirt on a model walking downtown at golden hour; keep the print exactly the same." : "e.g. Flat lay of a black oversized tee with a pink and teal lightning bolt graphic on light concrete, soft daylight.") : "e.g. Camera slowly orbits the shirt on a mannequin in a dark studio, neon pink and teal rim light, light smoke drifting. The logo and print stay sharp and unchanged."} />
           </label>
+
+          {nsfw && presetList.length > 0 && (
+            <div className="quick">
+              <span className="quick__title">Quick actions <small className="opt">one click sets LoRAs + wording · click again to clear</small></span>
+              {presetGroups.map((g) => (
+                <div key={g} className="quick__group">
+                  <small>{g}</small>
+                  <div className="chips">
+                    {presetList.filter((p) => (p.group || "Presets") === g).map((p) => (
+                      <span key={p.id} className={`chip${activePreset === p.id ? " is-on" : ""}`}>
+                        <button type="button" onClick={() => applyPreset(p)} aria-pressed={activePreset === p.id} data-note={p.note || undefined}>{p.name}</button>
+                        {p.custom && <button type="button" className="chip__x" onClick={() => deletePreset(p)} aria-label={`Delete ${p.name}`}>×</button>}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {(action || activePreset) && (
+                <label className="field" style={{ marginTop: 8 }}>
+                  <span>Action wording (added after your idea; edit freely)</span>
+                  <textarea style={{ minHeight: 90 }} value={action} onChange={(e) => setAction(e.target.value)} />
+                  {presetList.find((p) => p.id === activePreset)?.note && <small className="note" style={{ marginTop: 0 }}>{presetList.find((p) => p.id === activePreset)!.note}</small>}
+                </label>
+              )}
+            </div>
+          )}
 
           <h2 style={{ marginTop: 18 }}>2 · {isImage ? "Photo to edit" : nsfw ? "Start image" : "Product photo"} <small className="opt">optional</small></h2>
           <div
@@ -403,21 +463,11 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
 
           {nsfw && (
             <div className="field">
-              <span>LoRAs <small className="opt">optional · up to 3</small></span>
-              {presets.length > 0 && (
-                <select value="" onChange={(e) => {
-                  const p = presets.find((x) => x.id === e.target.value);
-                  if (!p) return;
-                  saveLoras(Object.fromEntries(p.loras.filter((l) => loras.some((x) => x.id === l.id)).slice(0, 3).map((l) => [l.id, l.strength])));
-                  if (p.prompt && !extra.trim()) setExtra(p.prompt);
-                  if (p.model && fullReady) { setNsfwModelId(p.model); setMedia("video"); }
-                  setAccel({ high: p.accelHigh ?? 0.5, low: p.accelLow ?? 1 });
-                }}>
-                  <option value="">Load a preset…</option>
-                  {presets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
-              )}
-              {lorasPicked.length > 0 && <button type="button" className="link" style={{ alignSelf: "flex-start" }} onClick={() => saveLoras({})}>Clear LoRAs</button>}
+              <span>LoRAs (custom) <small className="opt">up to 3 · fine-tune the strengths here</small></span>
+              <div style={{ display: "flex", gap: 14 }}>
+                {lorasPicked.length > 0 && <button type="button" className="link" onClick={savePreset}>Save as preset…</button>}
+                {lorasPicked.length > 0 && <button type="button" className="link" onClick={() => { saveLoras({}); setActivePreset(""); }}>Clear LoRAs</button>}
+              </div>
               {!lorasHere.length && <small className="note" style={{ marginTop: 0 }}>None set up yet. LoRA files go in /models/loras on your RunPod volume and are listed in loras.local.json.</small>}
               {lorasHere.map((l) => {
                 const on = l.id in loraOn;

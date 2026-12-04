@@ -92,3 +92,11 @@ Full mode runs the High noise model for steps 0–4 and the Low noise model for 
 lightx2v speed LoRAs (Wan 2.2 High on stage 1, Wan 2.1 480p on stage 2) and each LoRA's High file on stage 1 / Low file on stage 2
 (`fileHigh` / `file` in loras.local.json). Files on the volume: `diffusion_models/wan2.2_i2v_{high,low}_noise_14B_fp8_scaled`,
 `text_encoders/umt5_xxl_fp8_e4m3fn_scaled`, `vae/wan_2.1_vae`. Presets can set `model`, `accelHigh`, `accelLow`.
+
+## NSFW quick actions and saved presets
+
+- **Quick actions** (under your idea): one click turns on that preset's LoRAs and strengths, fills the action wording
+  (added after your idea, editable) and sets the length if the preset has one. Click again to clear.
+- Built-in presets live in `loras.local.json` (`presets`: `group`, `loras`, `action`, `seconds`, `note`).
+- **Save as preset…** (in the LoRA list) stores the current LoRAs, strengths, action wording and length under a name in
+  `presets.local.json` (gitignored). They show under "My presets", with × to delete.

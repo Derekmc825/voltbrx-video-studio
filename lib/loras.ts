@@ -16,7 +16,14 @@ export type Lora = {
 };
 export type PublicLora = Omit<Lora, "file" | "fileHigh"> & { hasHigh?: boolean };
 // A saved combo: which LoRAs at which strengths, plus an optional starter prompt.
-export type Preset = { id: string; name: string; loras: LoraPick[]; prompt?: string; note?: string; model?: string; accelHigh?: number; accelLow?: number };
+export type Preset = {
+  id: string; name: string; loras: LoraPick[];
+  group?: string; // button group ("Reveal & tease", "Positions", "My presets", ...)
+  action?: string; // text added after your idea
+  prompt?: string; // older presets: starter prompt (used only when your idea box is empty)
+  seconds?: number; note?: string; custom?: boolean; // custom = saved by you (deletable)
+  model?: string; accelHigh?: number; accelLow?: number;
+};
 export type LoraPick = { id: string; strength: number };
 
 const safeName = (f: unknown) => typeof f === "string" && /^[\w.\- ()]+\.safetensors$/.test(f) && !f.includes("..");
@@ -25,10 +32,47 @@ function readConfig(): { loras?: unknown; presets?: unknown } | unknown[] | null
   try { return JSON.parse(fs.readFileSync(path.join(process.cwd(), "loras.local.json"), "utf8")); } catch { return null; }
 }
 
+const USER_FILE = () => path.join(process.cwd(), "presets.local.json");
+const validPreset = (p: Preset) => p && typeof p.id === "string" && typeof p.name === "string" && Array.isArray(p.loras);
+
+export function listUserPresets(): Preset[] {
+  try {
+    const list = JSON.parse(fs.readFileSync(USER_FILE(), "utf8"));
+    return (Array.isArray(list) ? list : []).filter(validPreset).map((p: Preset) => ({ ...p, group: "My presets", custom: true }));
+  } catch {
+    return [];
+  }
+}
+
+// Built-in presets (loras.local.json) followed by the ones you saved (presets.local.json).
 export function listPresets(): Preset[] {
   const raw = readConfig();
   const list = raw && !Array.isArray(raw) ? raw.presets : null;
-  return (Array.isArray(list) ? list : []).filter((p: Preset) => p && typeof p.id === "string" && Array.isArray(p.loras));
+  return [...(Array.isArray(list) ? list : []).filter(validPreset), ...listUserPresets()];
+}
+
+// Saves (or overwrites by name) one of your presets. Returns the full list.
+export function saveUserPreset(input: { name: unknown; loras: unknown; action?: unknown; seconds?: unknown }) {
+  const name = String(input.name ?? "").trim().slice(0, 40);
+  if (!name) throw new Error("Give the preset a name");
+  const known = listLoras();
+  const loras = (Array.isArray(input.loras) ? input.loras : [])
+    .filter((l: LoraPick) => known.some((k) => k.id === l?.id))
+    .slice(0, 3)
+    .map((l: LoraPick) => ({ id: l.id, strength: Math.round(Math.min(1.5, Math.max(0, Number(l.strength) || 0)) * 100) / 100 }));
+  const action = typeof input.action === "string" ? input.action.slice(0, 2000) : "";
+  const secs = Number(input.seconds);
+  const mine = listUserPresets().filter((p) => p.name.toLowerCase() !== name.toLowerCase());
+  const id = "my-" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) + "-" + Date.now().toString(36);
+  mine.push({ id, name, loras, action, ...(secs >= 2 && secs <= 10 ? { seconds: Math.round(secs) } : {}) });
+  fs.writeFileSync(USER_FILE(), JSON.stringify(mine.map(({ group: _g, custom: _c, ...p }) => p), null, 2));
+  return listPresets();
+}
+
+export function deleteUserPreset(id: string) {
+  const mine = listUserPresets().filter((p) => p.id !== id);
+  fs.writeFileSync(USER_FILE(), JSON.stringify(mine.map(({ group: _g, custom: _c, ...p }) => p), null, 2));
+  return listPresets();
 }
 
 export function listLoras(): Lora[] {
