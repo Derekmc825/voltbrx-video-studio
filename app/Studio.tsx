@@ -97,6 +97,10 @@ export default function Studio({ demo }: { demo: boolean }) {
     setPreview(URL.createObjectURL(f));
   };
 
+  // Wan 2.2 makes at most 161 frames: 10 s at 16 fps, 6 s at 24 fps.
+  const maxSecs = Math.floor(160 / model.fps);
+  useEffect(() => { if (seconds > maxSecs) setSeconds(maxSecs); }, [seconds, maxSecs]);
+
   const cost = useMemo(() => picked.length * model.price(resolution, seconds), [picked, model, resolution, seconds]);
 
   async function submit(base: Omit<Job, "id" | "state" | "createdAt">, seed?: number) {
@@ -206,7 +210,7 @@ export default function Studio({ demo }: { demo: boolean }) {
           {model.lengthControl && (
             <label className="field">
               <span>Length: {seconds} s</span>
-              <input type="range" min={2} max={10} step={1} value={seconds} onChange={(e) => setSeconds(Number(e.target.value))} />
+              <input type="range" min={2} max={maxSecs} step={1} value={Math.min(seconds, maxSecs)} onChange={(e) => setSeconds(Number(e.target.value))} />
             </label>
           )}
 
