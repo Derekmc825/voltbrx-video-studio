@@ -55,6 +55,12 @@ export function wanAioWorkflow(o: { prompt: string; negative: string; seed: numb
     "7": { class_type: "VAEDecode", inputs: { samples: ["6", 0], vae: ["1", 2] } },
     "8": { class_type: "SaveAnimatedWEBP", inputs: { images: ["7", 0], filename_prefix: "lab", fps: FPS, lossless: false, quality: 85, method: "default" } },
   };
+  // COMFY_OUTPUT=mp4: real MP4 via ComfyUI's CreateVideo + SaveVideo. Untested with worker-comfyui (it only returns
+  // "images" outputs); if MP4 jobs finish with no clip, go back to the default animated WebP.
+  if (process.env.COMFY_OUTPUT === "mp4") {
+    wf["9"] = { class_type: "CreateVideo", inputs: { images: ["7", 0], fps: FPS } };
+    wf["8"] = { class_type: "SaveVideo", inputs: { video: ["9", 0], filename_prefix: "lab", format: "mp4", codec: "h264" } };
+  }
   if (o.image) {
     wf["4"] = { class_type: "LoadImage", inputs: { image: "input.png" } };
     wf["5"].inputs.start_image = ["4", 0];
