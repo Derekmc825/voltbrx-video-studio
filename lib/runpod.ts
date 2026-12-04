@@ -37,7 +37,8 @@ export function wanAioWorkflow(o: { prompt: string; negative: string; seed: numb
   const [width, height] = SIZES[o.resolution]?.[o.aspect === "auto" ? "9:16" : o.aspect] ?? SIZES["480p"]["9:16"];
   const length = Math.min(161, Math.max(17, Math.round(o.seconds * FPS) + 1));
   const wf: Record<string, { class_type: string; inputs: Record<string, unknown> }> = {
-    "1": { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: process.env.WAN_AIO_CKPT || "wan2.2-aio.safetensors" } },
+    // Separate image-to-video and text-to-video checkpoints (e.g. Rapid AIO v10); WAN_AIO_CKPT is the fallback for both.
+    "1": { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: (o.image ? process.env.WAN_AIO_CKPT_I2V : process.env.WAN_AIO_CKPT_T2V) || process.env.WAN_AIO_CKPT || "wan2.2-aio.safetensors" } },
     "2": { class_type: "CLIPTextEncode", inputs: { text: o.prompt, clip: ["1", 1] } },
     "3": { class_type: "CLIPTextEncode", inputs: { text: o.negative, clip: ["1", 1] } },
     "5": {
