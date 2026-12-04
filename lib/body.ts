@@ -60,7 +60,7 @@ export const stripClothes = (t: string) =>
   t.replace(/[,;]?\s*\b(?:and\s+)?(?:she\s+is\s+|she's\s+|who\s+is\s+)?(?:wearing|dressed in|clothed in)\b[^.,;]*/gi, "").replace(/\s+([.,;])/g, "$1").replace(/\s{2,}/g, " ").replace(/^[\s.,;]+/, "").trim();
 
 const STYLE: Record<string, string> = {
-  amateur: "Candid amateur home video, handheld with slight natural shake, ordinary indoor light, unposed and unpolished, no retouching.",
+  amateur: "Candid amateur video, handheld with slight natural shake, unposed and unpolished, no retouching.",
   professional: "Shot by a professional photographer on a full-frame camera: sharp focus, natural colors, true-to-life skin, no retouching.",
   lowlight: "Low light: dim and moody, soft shadows, natural film grain, realistic low-light camera noise.",
   phone: "Shot on a phone: handheld vertical cellphone video, casual and spontaneous, phone camera quality.",
@@ -97,7 +97,8 @@ export function wornBottom(b: Body): string {
 }
 
 // keep: which underwear is still on (the undress sequence drops removed items from the description).
-export function describeBody(b: Body, keep: { top: boolean; bottom: boolean } = { top: true, bottom: true }): string {
+// vis: which parts can be seen in this clip; hidden parts are left out so a clothed clip isn't told about nipples etc.
+export function describeBody(b: Body, keep: { top: boolean; bottom: boolean } = { top: true, bottom: true }, vis: { chest: boolean; intimate: boolean } = { chest: true, intimate: true }): string {
   const g = (k: string) => (b[k] || "").trim();
   const parts: string[] = [];
   const who = [g("ethnicity") === "mixed" ? "mixed-race" : g("ethnicity") === "white" ? "white" : g("ethnicity") ? g("ethnicity").replace(/\b\w/g, (c) => c.toUpperCase()) : ""]
@@ -110,17 +111,17 @@ export function describeBody(b: Body, keep: { top: boolean; bottom: boolean } = 
   if (person || firstBits.length) parts.push(`She is ${person || "a woman"}${firstBits.length ? ` with ${firstBits.join(" and ")}` : ""}.`);
 
   const breast = [g("breasts"), g("shape")].filter(Boolean).join(", ");
-  const nip = [g("areola") ? `${g("areola")} areolas` : "", g("nipple") ? `${g("nipple")} nipples` : ""].filter(Boolean).join(" and ");
+  const nip = !vis.chest ? "" : [g("areola") ? `${g("areola")} areolas` : "", g("nipple") ? `${g("nipple")} nipples` : ""].filter(Boolean).join(" and ");
   if (breast || nip) parts.push(`She has ${breast ? `${breast} breasts` : "breasts"}${nip ? ` with ${nip}` : ""}.`);
   if (g("tan") === "bikini") parts.push("She has visible bikini tan lines.");
   if (g("tan") === "none") parts.push("Even skin tone, no tan lines.");
   if (g("butt")) parts.push(`She has a ${g("butt")} butt.`);
 
-  if (g("pubic")) {
+  if (vis.intimate && g("pubic")) {
     const col = g("pubicColor") === "match" || !g("pubicColor") ? "matching the hair on her head" : g("pubicColor");
     parts.push(g("pubic") === "shaved" ? "Her pubic area is fully shaved and smooth." : `She has ${g("pubic")} pubic hair, ${col}.`);
   }
-  const vulva = [
+  const vulva = !vis.intimate ? [] : [
     g("vulva") === "visible" ? "visible inner labia" : g("vulva") === "tucked" ? "inner labia tucked inside her outer lips" : g("vulva") === "puffy" ? "a puffy mound" : "",
     g("outer") ? `${g("outer")} outer lips` : "",
     g("labia") ? `${g("labia")} labia` : "",

@@ -219,7 +219,13 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const withSound = model.sound === "toggle" && sound;
   // Your prompt alone makes one video; each picked shot style makes one video (with your prompt added).
   // NSFW: your idea + the quick action's wording. SFW: your prompt as typed.
-  const bodyText = nsfw ? describeBody(body, stepWear ?? (seqStage != null ? stillWearing(seqStage) : undefined)) : "";
+  // In a sequence / plan, only describe what can be seen at this point (no nipple or pubic details while she's dressed).
+  const wearNow = stepWear ?? (seqStage != null ? stillWearing(seqStage) : null);
+  const visNow = wearNow == null ? undefined : {
+    chest: !wearNow.top || (!wornTop(body) && (seqStage ?? 1) >= 1),
+    intimate: !wearNow.bottom || (!wornBottom(body) && (seqStage ?? 2) >= 2),
+  };
+  const bodyText = nsfw ? describeBody(body, wearNow ?? undefined, visNow) : "";
   const sceneText = nsfw ? describeScene(body, !!file) : "";
   // Order: your idea, body & look, action wording, then the scene (last, so it wins over anything in the action).
   // In the undress sequence / a plan, the stages say what she's wearing, so "wearing ..." is dropped from the idea.
