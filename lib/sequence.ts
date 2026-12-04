@@ -108,7 +108,7 @@ export function stageAction(n: number, o: Outfit, b: Body): { action: string; lo
 
   if (n === 1) {
     // Pull-overs: slow and continuous (test 12-04: the shirt "jumped" off).
-    const over = (g: string) => `She crosses her arms, takes hold of the bottom hem of her ${g} with both hands and slowly lifts it: up over her stomach, over her chest, then over her head, her arms rising and the fabric stretching and bunching, her hair falling back down as it comes free, in one slow continuous motion with no jump. She lowers her arms and drops it`;
+    const over = (g: string) => `She crosses her arms, grips the hem of her ${g} and pulls it up over her head and completely off in one smooth, continuous motion, her hair falling back down, then lowers her arms and drops it. By the middle of the video the ${g} is completely off`;
     const how: Record<string, string> = {
       "t-shirt": over("t-shirt"), "tank top": over("tank top"), "crop top": over("crop top"), "sweatshirt": over("sweatshirt"),
       "button-up shirt": "She slowly unbuttons her shirt from top to bottom, one button at a time, opens it and slides it back off her shoulders and down her arms, letting it fall",
@@ -125,10 +125,10 @@ export function stageAction(n: number, o: Outfit, b: Body): { action: string; lo
         : `, revealing her naked body. ${NATURAL_BREASTS} From then on she stays naked for the rest of the video; ${what} is gone and does not come back.`;
       loras = under ? L(["boobphys", 0.5]) : L(["boobphys", 0.6], ["general", 0.4], ["anatomy", 0.4]);
     } else if (bra) {
-      reveal = `, revealing her ${bra}, ${jiggle}. From then on she stays in her ${bra} for the rest of the video; ${what} is gone and does not come back.`;
+      reveal = `, revealing her ${bra}, ${jiggle}. From then on she stays in her ${bra} for the rest of the video; ${what} is gone and does not come back. Her ${bottoms} stay on, fastened, the whole time.`;
       loras = L(["boobphys", 0.5]);
     } else {
-      reveal = `, revealing her bare breasts, which settle with a soft natural bounce. ${NATURAL_BREASTS} From then on she stays topless for the rest of the video; ${what} is gone and does not come back.`;
+      reveal = `, revealing her bare breasts, which settle with a soft natural bounce. ${NATURAL_BREASTS} From then on she stays topless for the rest of the video; ${what} is gone and does not come back. Her ${bottoms} stay on, fastened, the whole time.`;
       loras = L(["boobphys", 0.6], ["general", 0.3]);
     }
     return { action: `${how[top] || how["t-shirt"]}${reveal} ${CAM} ${REAL}`, loras, seconds: 5 };
@@ -147,7 +147,7 @@ export function stageAction(n: number, o: Outfit, b: Body): { action: string; lo
       ? `She is now in her ${panties}; the ${bottoms} are gone and do not come back.`
       : `Her bottom half is now bare; the ${bottoms} are gone and do not come back.`;
     return {
-      action: `${how[bottoms] || how.jeans}, ${jiggle}. She stays facing the camera. ${after} ${CAM} ${REAL}`,
+      action: `${how[bottoms] || how.jeans}, ${jiggle}. She stays facing the camera. ${after}${bra ? ` Her ${bra} stays on the whole time.` : ""} ${CAM} ${REAL}`,
       loras: panties ? L(["boobphys", 0.5], ["general", 0.3]) : L(["general", 0.5], ["anatomy", 0.4], ["boobphys", 0.5]),
       seconds: 5,
     };
@@ -160,7 +160,7 @@ export function stageAction(n: number, o: Outfit, b: Body): { action: string; lo
       : braKind === "sports bra" ? "She crosses her arms, takes hold of the band of her sports bra and slowly pulls it up and off over her head"
       : "She reaches both arms behind her back, elbows out, and unhooks the clasp between her shoulder blades (the bra fastens at the back, not the front). The band loosens; she rolls her shoulders forward, slides the straps down her arms one at a time and lets the cups fall away from her chest";
     return {
-      action: `${how}, revealing her bare breasts, which drop slightly and settle with a soft, subtle natural bounce. ${NATURAL_BREASTS} She glances down, then back at the camera. From then on she stays topless for the rest of the video; the bra is gone and does not come back. ${CAM} ${REAL}`,
+      action: `${how}, revealing her bare breasts, which drop slightly and settle with a soft, subtle natural bounce. ${NATURAL_BREASTS} She glances down, then back at the camera. From then on she stays topless for the rest of the video; the bra is gone and does not come back.${panties ? ` Her ${panties} ${plural(panties) ? "stay" : "stays"} on the whole time.` : ""} ${CAM} ${REAL}`,
       loras: L(["boobphys", 0.7], ["general", 0.4]), seconds: 5,
     };
   }

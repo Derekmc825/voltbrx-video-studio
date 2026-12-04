@@ -107,6 +107,17 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const [planIdx, setPlanIdx] = useState<number | null>(null); // step loaded now
   const [stepWear, setStepWear] = useState<{ top: boolean; bottom: boolean } | null>(null);
   const [runRef, setRunRef] = useState(""); // the plan's original start image (small), the colour reference for every clip
+  // The running plan survives a reload (steps, run id, colour reference).
+  useEffect(() => {
+    try {
+      const r = JSON.parse(localStorage.getItem("vbx-run") || "null");
+      if (r?.run && Array.isArray(r.steps)) { setPlanSteps(r.steps); setSeqRun(r.run); setRunRef(r.ref || ""); }
+    } catch {}
+  }, []);
+  useEffect(() => {
+    if (!planSteps.length || !seqRun) return;
+    try { localStorage.setItem("vbx-run", JSON.stringify({ steps: planSteps, run: seqRun, ref: runRef })); } catch {}
+  }, [planSteps, seqRun, runRef]);
   // Guided setup pop-up
   const [wiz, setWiz] = useState<number | null>(null);
   const [goal, setGoal] = useState<"clip" | "undress" | "plan">("undress");
@@ -403,6 +414,18 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   const endPlan = () => { setPlanIdx(null); setStepWear(null); };
+  // Redo one step of the running plan: start again from the previous step's last frame (newest finished version).
+  async function redoStep(j: Job) {
+    if (j.planIdx == null || !j.run || j.run !== seqRun || !planSteps[j.planIdx]) return;
+    if (j.planIdx > 0) {
+      const prev = jobs.filter((x) => x.run === j.run && x.planIdx === j.planIdx! - 1 && x.state === "done" && x.lastFrame).sort((a, b) => b.createdAt - a.createdAt)[0];
+      if (!prev?.lastFrame) { setError("Can't redo: the previous step's last frame isn't saved."); return; }
+      const blob = await (await fetch(prev.lastFrame)).blob();
+      onFile(new File([blob], "last-frame.png", { type: "image/png" }));
+    } else if (!file) { setError("To redo the first step, load the original start image again first."); return; }
+    loadStep(j.planIdx, planSteps, j.run);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
   const addToPlan = (it: PlanItem) => setPlan([...plan, it]);
   const activeName = planIdx != null && planSteps[planIdx] ? `${planIdx + 1}/${planSteps.length} · ${planSteps[planIdx].label}` : seqStage != null ? `Undress ${seqList[seqStage]?.label ?? ""}${seqHold ? " · pause" : ""}` : presetList.find((p) => p.id === activePreset)?.name ?? "";
   function applyStage(n: number, hold = false, run?: string) {
@@ -937,7 +960,10 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
             const runs = new Map<string, Job[]>();
             for (const j of shown) if (j.run && j.state === "done" && j.videoUrl && j.kind !== "image") runs.set(j.run, [...(runs.get(j.run) || []), j]);
             return [...runs.entries()].filter(([, js]) => js.length >= 2).map(([run, js]) => {
-              const ordered = [...js].sort((a, b) => a.createdAt - b.createdAt);
+              // A redone step replaces its older version: keep the newest clip per plan step, in step order.
+              const newest = new Map<string, Job>();
+              for (const x of [...js].sort((a, b) => a.createdAt - b.createdAt)) newest.set(x.planIdx != null ? `p${x.planIdx}` : x.id, x);
+              const ordered = [...newest.values()].sort((a, b) => (a.planIdx ?? 1e6) - (b.planIdx ?? 1e6) || a.createdAt - b.createdAt);
               const secsTotal = ordered.reduce((t, j) => t + (j.seconds || 0), 0);
               const c = combined[run] || {};
               return (
@@ -986,6 +1012,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                       <a key={i} className="link" href={u} {...(u.startsWith("data:") || u.startsWith("/api/file/") ? { download: `image-${j.id}-${i + 1}.png` } : { target: "_blank", rel: "noreferrer" })}>{j.images!.length > 1 ? `Image ${i + 1}` : "Open / download"}</a>
                     ))}
                     {j.images?.[0] && <button className="link" onClick={() => animate(j.images![0])}>Animate this</button>}
+                    {j.planIdx != null && j.run === seqRun && planSteps[j.planIdx] && (j.state === "done" || j.state === "failed") && <button className="link" onClick={() => redoStep(j)}>Redo this step</button>}
                     {j.videoUrl && j.kind !== "image" && j.state === "done" && <button className="link" onClick={() => continueFrom(j.videoUrl!, j.stage, j.hold, j.run, j.planIdx, j.lastFrame)}>{j.planIdx != null && j.run === seqRun && planSteps[j.planIdx + 1] ? `Continue: ${planSteps[j.planIdx + 1].label}` : j.stage != null ? (!j.hold && outfit.pauses ? "Continue: 3 s pause" : "Continue: next stage") : "Continue from last frame"}</button>}
                     <button className="link" onClick={() => navigator.clipboard.writeText(j.prompt)}>Copy prompt</button>
                     {(j.state === "done" || j.state === "failed") && (j.imageUrl || j.t2v || j.demo) && !(j.backend === "runpod" && !j.t2v) && j.media !== "image" && (
