@@ -11,6 +11,8 @@ export const BODY_FIELDS: BodyField[] = [
     ["on a city rooftop", "Rooftop / city"], ["in a photo studio with a plain backdrop", "Studio"], ["in a cozy bedroom", "Bedroom"], ["in a living room at home", "Living room / home"],
     ["in a bathroom", "Bathroom"], ["in a glass shower", "Shower"], ["in a kitchen", "Kitchen"], ["in a hotel room", "Hotel room"],
     ["in the back seat of a car", "Car"], ["in an office", "Office"], ["in a gym", "Gym"], ["in a sauna", "Sauna"]] },
+  { id: "style", label: "Quality / style", group: "Scene", options: [
+    ["amateur", "Amateur (realistic)"], ["professional", "Professional"], ["lowlight", "Low light"], ["phone", "Phone video"], ["film", "Film / vintage"]] },
   { id: "light", label: "Lighting", group: "Scene", options: [
     ["natural daylight", "Daylight"], ["warm golden hour sunlight", "Golden hour"], ["soft window light", "Soft window light"], ["dim warm lamp light", "Dim / lamp"],
     ["night, moody low light", "Night"], ["neon lights", "Neon"], ["bright professional studio lighting", "Studio lights"], ["candlelight", "Candlelight"], ["harsh phone camera flash", "Phone flash"]] },
@@ -51,11 +53,22 @@ const AGE: Record<string, string> = {
 // Builds the description sentence from the picks ("" when nothing is picked).
 // Scene sentence. With a start image and no location/lighting picked, tell the model to keep the image's setting,
 // so wording like "photoshoot" doesn't pull it into a studio.
+const STYLE: Record<string, string> = {
+  amateur: "Candid amateur footage: realistic, unposed and unpolished, natural skin with real texture, slight natural camera movement.",
+  professional: "Professional high-end production: sharp focus, shallow depth of field, cinematic color grading, smooth camera work.",
+  lowlight: "Low light: dim and moody, soft shadows, natural film grain, realistic low-light camera noise.",
+  phone: "Shot on a phone: handheld vertical cellphone video, casual and spontaneous, phone camera quality.",
+  film: "Vintage film look: 35mm film grain, warm faded tones, soft contrast.",
+};
+
 export function describeScene(b: Body, hasImage: boolean): string {
   const loc = (b.location || "").trim();
   const light = (b.light || "").trim();
-  if (loc || light) return `Setting: ${[loc ? `she is ${loc}` : "", light ? `lit by ${light}` : ""].filter(Boolean).join(", ")}.`;
-  return hasImage ? "Keep the same location, background and lighting as the first frame." : "";
+  const style = STYLE[(b.style || "").trim()] || "";
+  const setting = loc || light
+    ? `Setting: ${[loc ? `she is ${loc}` : "", light ? `lit by ${light}` : ""].filter(Boolean).join(", ")}.`
+    : hasImage ? "Keep the same location, background and lighting as the first frame." : "";
+  return [setting, style].filter(Boolean).join(" ");
 }
 
 export function describeBody(b: Body): string {

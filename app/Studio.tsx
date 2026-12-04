@@ -345,8 +345,13 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                       f.id === "bottomColor" && body.matching === "1" ? null : (
                         <label key={f.id} className="body__f">
                           <span>{f.label}</span>
-                          <select value={body[f.id] || ""} onChange={(e) => setBody({ ...body, [f.id]: e.target.value })}>
-                            <option value="">{f.group === "Scene" ? "Match start image" : "Any"}</option>
+                          <select value={body[f.id] || ""} onChange={(e) => {
+                            setBody({ ...body, [f.id]: e.target.value });
+                            // Amateur style also turns on the Amateur look LoRA (0.6) when there's a free slot.
+                            if (f.id === "style" && e.target.value === "amateur" && !("amateur" in loraOn) && lorasPicked.length < 3 && loras.some((l) => l.id === "amateur"))
+                              saveLoras({ ...loraOn, amateur: 0.6 });
+                          }}>
+                            <option value="">{f.id === "style" ? "Any" : f.group === "Scene" ? "Match start image" : "Any"}</option>
                             {f.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                           </select>
                         </label>
