@@ -13,13 +13,19 @@ export async function POST(req: Request) {
   if (!isQueueUrl(statusUrl) || !isQueueUrl(responseUrl)) return Response.json({ error: "Bad job URL" }, { status: 400 });
 
   const s = await falFetch(statusUrl, { method: "GET" });
-  if (!s.ok) return Response.json({ state: "failed", error: s.body }, { status: 200 });
+  if (!s.ok) {
+    console.error(`[status] ${requestId} status check failed (${s.status}):`, JSON.stringify(s.body).slice(0, 800));
+    return Response.json({ state: "failed", error: s.body }, { status: 200 });
+  }
   const st = s.body as { status: string; queue_position?: number };
   if (st.status === "IN_QUEUE") return Response.json({ state: "queued", position: st.queue_position ?? null });
   if (st.status === "IN_PROGRESS") return Response.json({ state: "running" });
 
   const r = await falFetch(responseUrl, { method: "GET" });
   const out = r.body as { video?: { url?: string }; seed?: number; detail?: unknown };
-  if (!r.ok || !out?.video?.url) return Response.json({ state: "failed", error: out?.detail ?? r.body });
+  if (!r.ok || !out?.video?.url) {
+    console.error(`[status] ${requestId} failed (${r.status}):`, JSON.stringify(out?.detail ?? r.body).slice(0, 800));
+    return Response.json({ state: "failed", error: out?.detail ?? r.body });
+  }
   return Response.json({ state: "done", videoUrl: out.video.url, seed: out.seed });
 }

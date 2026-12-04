@@ -44,7 +44,11 @@ export async function POST(req: Request) {
     return Response.json({ demo: true, t2v, requestId: `demo-${Date.now()}`, statusUrl: "", responseUrl: "" });
   }
   const r = await falFetch(`${QUEUE}/${m.id}`, { method: "POST", body: JSON.stringify(input) });
-  if (!r.ok) return Response.json({ error: "fal rejected the job", detail: r.body }, { status: 502 });
+  if (!r.ok) {
+    console.error(`[generate] ${endpoint} rejected (${r.status}):`, JSON.stringify(r.body).slice(0, 800));
+    return Response.json({ error: "fal rejected the job", detail: r.body }, { status: 502 });
+  }
+  console.log(`[generate] ${endpoint} queued ${(r.body as { request_id: string }).request_id} photo=${!t2v}`);
   const q = r.body as { request_id: string; status_url: string; response_url: string };
   return Response.json({ requestId: q.request_id, statusUrl: q.status_url, responseUrl: q.response_url });
 }
