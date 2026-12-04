@@ -51,6 +51,11 @@ export const PRESETS: Preset[] = [
 export const NEGATIVE_PROMPT =
   "blurry, low quality, distorted logo, warped text, changed print, extra limbs, deformed hands, watermark, flicker, jitter";
 
+// RunPod (NSFW) jobs: also steer away from clothes melting/vanishing and unnatural motion.
+export const NSFW_NEGATIVE =
+  NEGATIVE_PROMPT +
+  ", clothes melting, clothing disappearing, clothes morphing into skin, fabric dissolving, objects teleporting, sudden jumps, unnatural movement, stiff robotic motion, extra fingers, fused fingers, extra arms";
+
 export function buildPrompt(preset: Preset, product: string, extra: string): string {
   const p = preset.prompt.replaceAll("{product}", product.trim() || "t-shirt");
   return extra.trim() ? `${p} ${extra.trim()}` : p;

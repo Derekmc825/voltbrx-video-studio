@@ -1,5 +1,5 @@
 import { getModel, lengthOf, type Aspect, type Resolution } from "@/lib/models";
-import { NEGATIVE_PROMPT } from "@/lib/presets";
+import { NEGATIVE_PROMPT, NSFW_NEGATIVE } from "@/lib/presets";
 import { demoMode, falFetch, QUEUE } from "@/lib/fal";
 import { runpodFetch, runpodReady, wanAioWorkflow, wanFullWorkflow } from "@/lib/runpod";
 import { resolveLoras, withTriggers } from "@/lib/loras";
@@ -75,8 +75,8 @@ async function runpodJob(b: Body) {
   if (full && !image) return Response.json({ error: "Wan 2.2 full needs a start image" }, { status: 400 });
   const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(2, Math.max(0, v)) : d);
   const input = full
-    ? wanFullWorkflow({ prompt, negative: NEGATIVE_PROMPT, seed, resolution, aspect: b.aspect, seconds, image: image!, loras, smooth: !!b.smooth, accelHigh: num(b.accelHigh, 0.5), accelLow: num(b.accelLow, 1) })
-    : wanAioWorkflow({ prompt, negative: NEGATIVE_PROMPT, seed, resolution, aspect: b.aspect, seconds, image, loras, smooth: !!b.smooth });
+    ? wanFullWorkflow({ prompt, negative: NSFW_NEGATIVE, seed, resolution, aspect: b.aspect, seconds, image: image!, loras, smooth: !!b.smooth, accelHigh: num(b.accelHigh, 0.5), accelLow: num(b.accelLow, 1) })
+    : wanAioWorkflow({ prompt, negative: NSFW_NEGATIVE, seed, resolution, aspect: b.aspect, seconds, image, loras, smooth: !!b.smooth });
 
   if (!runpodReady()) return Response.json({ demo: true, requestId: `demo-${Date.now()}`, seed });
   const r = await runpodFetch("/run", { method: "POST", body: JSON.stringify({ input }) });

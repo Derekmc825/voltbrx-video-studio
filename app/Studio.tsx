@@ -213,6 +213,26 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     else patch(id, { requestId: q.requestId, statusUrl: q.statusUrl, responseUrl: q.responseUrl, demo: q.demo, seed: q.seed });
   }
 
+  // "Continue from last frame": the clip's final frame becomes the start image, so step-by-step actions chain smoothly.
+  async function continueFrom(url: string) {
+    try {
+      const v = document.createElement("video");
+      v.muted = true; v.playsInline = true; v.crossOrigin = "anonymous"; v.preload = "auto"; v.src = url;
+      await new Promise<void>((res, rej) => { v.onloadedmetadata = () => res(); v.onerror = () => rej(new Error("load")); });
+      v.currentTime = Math.max(0, v.duration - 0.05);
+      await new Promise<void>((res) => { v.onseeked = () => res(); });
+      const c = document.createElement("canvas");
+      c.width = v.videoWidth; c.height = v.videoHeight;
+      c.getContext("2d")!.drawImage(v, 0, 0);
+      const blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("frame"))), "image/png"));
+      onFile(new File([blob], "last-frame.png", { type: "image/png" }));
+      setMedia("video");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch {
+      setError("Couldn't grab the last frame. Download the clip, take a screenshot of the end, and drop it in.");
+    }
+  }
+
   // "Animate this": use a finished image as the start image for a video.
   async function animate(url: string) {
     try {
@@ -605,6 +625,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                       <a key={i} className="link" href={u} {...(u.startsWith("data:") ? { download: `image-${j.id}-${i + 1}.png` } : { target: "_blank", rel: "noreferrer" })}>{j.images!.length > 1 ? `Image ${i + 1}` : "Open / download"}</a>
                     ))}
                     {j.images?.[0] && <button className="link" onClick={() => animate(j.images![0])}>Animate this</button>}
+                    {j.videoUrl && j.kind !== "image" && j.state === "done" && <button className="link" onClick={() => continueFrom(j.videoUrl!)}>Continue from last frame</button>}
                     <button className="link" onClick={() => navigator.clipboard.writeText(j.prompt)}>Copy prompt</button>
                     {(j.state === "done" || j.state === "failed") && (j.imageUrl || j.t2v || j.demo) && !(j.backend === "runpod" && !j.t2v) && j.media !== "image" && (
                       <button className="link" onClick={() => submit({ ...j, error: undefined, videoUrl: undefined, seed: undefined })}>Try again</button>

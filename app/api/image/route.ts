@@ -1,6 +1,6 @@
 import { getImageModel, imageSize } from "@/lib/imageModels";
 import type { Aspect } from "@/lib/models";
-import { NEGATIVE_PROMPT } from "@/lib/presets";
+import { NEGATIVE_PROMPT, NSFW_NEGATIVE } from "@/lib/presets";
 import { demoMode, falFetch, QUEUE } from "@/lib/fal";
 import { runpodFetch, runpodReady, wanImageWorkflow } from "@/lib/runpod";
 import { resolveLoras, withTriggers } from "@/lib/loras";
@@ -22,7 +22,7 @@ export async function POST(req: Request) {
   if (b.backend === "runpod") {
     const image = b.imageData && /^data:image\/(jpeg|png|webp);base64,/.test(b.imageData) ? b.imageData : undefined;
     const loras = resolveLoras(b.loras, "image");
-    const input = wanImageWorkflow({ loras, prompt: withTriggers(b.prompt.slice(0, 2000), loras), negative: NEGATIVE_PROMPT, seed, ...size, count, strength: Number(b.strength ?? 0.6), image });
+    const input = wanImageWorkflow({ loras, prompt: withTriggers(b.prompt.slice(0, 2000), loras), negative: NSFW_NEGATIVE, seed, ...size, count, strength: Number(b.strength ?? 0.6), image });
     if (!runpodReady()) return Response.json({ demo: true, requestId: `demo-${Date.now()}`, seed });
     const r = await runpodFetch("/run", { method: "POST", body: JSON.stringify({ input }) });
     if (!r.ok) {
