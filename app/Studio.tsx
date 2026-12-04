@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MODELS, RUNPOD_MODEL, getModel, lengthOf, type Aspect, type Resolution } from "@/lib/models";
 import { PRESETS, buildPrompt } from "@/lib/presets";
 import { IMAGE_MODELS, RUNPOD_IMAGE_MODEL, getImageModel } from "@/lib/imageModels";
-import type { PublicLora } from "@/lib/loras";
+import type { Preset, PublicLora } from "@/lib/loras";
 
 type JobState = "uploading" | "queued" | "running" | "done" | "failed";
 type Job = {
@@ -70,7 +70,7 @@ async function resize(file: File, max: number, quality = 0.9, aspect: Aspect = "
 const toDataUrl = (b: Blob) =>
   new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsDataURL(b); });
 
-export default function Studio({ demo: falDemo, nsfwReady, loras = [], smoothReady = false }: { demo: boolean; nsfwReady: boolean; loras?: PublicLora[]; smoothReady?: boolean }) {
+export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets = [], smoothReady = false }: { demo: boolean; nsfwReady: boolean; loras?: PublicLora[]; presets?: Preset[]; smoothReady?: boolean }) {
   const [loraOn, setLoraOn] = useState<Record<string, number>>({}); // id -> strength, for the LoRAs switched on
   const [smooth, setSmooth] = useState(true);
   const [nsfw, setNsfw] = useState(false);
@@ -397,6 +397,18 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], smoothRea
           {nsfw && (
             <div className="field">
               <span>LoRAs <small className="opt">optional · up to 3</small></span>
+              {presets.length > 0 && (
+                <select value="" onChange={(e) => {
+                  const p = presets.find((x) => x.id === e.target.value);
+                  if (!p) return;
+                  saveLoras(Object.fromEntries(p.loras.filter((l) => loras.some((x) => x.id === l.id)).slice(0, 3).map((l) => [l.id, l.strength])));
+                  if (p.prompt && !extra.trim()) setExtra(p.prompt);
+                }}>
+                  <option value="">Load a preset…</option>
+                  {presets.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              )}
+              {lorasPicked.length > 0 && <button type="button" className="link" style={{ alignSelf: "flex-start" }} onClick={() => saveLoras({})}>Clear LoRAs</button>}
               {!lorasHere.length && <small className="note" style={{ marginTop: 0 }}>None set up yet. LoRA files go in /models/loras on your RunPod volume and are listed in loras.local.json.</small>}
               {lorasHere.map((l) => {
                 const on = l.id in loraOn;

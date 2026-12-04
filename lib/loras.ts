@@ -14,11 +14,23 @@ export type Lora = {
   note?: string;
 };
 export type PublicLora = Omit<Lora, "file">;
+// A saved combo: which LoRAs at which strengths, plus an optional starter prompt.
+export type Preset = { id: string; name: string; loras: LoraPick[]; prompt?: string; note?: string };
 export type LoraPick = { id: string; strength: number };
+
+function readConfig(): { loras?: unknown; presets?: unknown } | unknown[] | null {
+  try { return JSON.parse(fs.readFileSync(path.join(process.cwd(), "loras.local.json"), "utf8")); } catch { return null; }
+}
+
+export function listPresets(): Preset[] {
+  const raw = readConfig();
+  const list = raw && !Array.isArray(raw) ? raw.presets : null;
+  return (Array.isArray(list) ? list : []).filter((p: Preset) => p && typeof p.id === "string" && Array.isArray(p.loras));
+}
 
 export function listLoras(): Lora[] {
   try {
-    const raw = JSON.parse(fs.readFileSync(path.join(process.cwd(), "loras.local.json"), "utf8"));
+    const raw = readConfig() as { loras?: unknown } | unknown[] | null;
     const list = Array.isArray(raw) ? raw : raw?.loras;
     return (Array.isArray(list) ? list : []).filter(
       (l: Lora) => l && typeof l.id === "string" && typeof l.file === "string" && /^[\w.\- ()/]+\.safetensors$/.test(l.file) && !l.file.includes(".."),
