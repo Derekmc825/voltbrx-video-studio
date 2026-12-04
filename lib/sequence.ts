@@ -17,6 +17,10 @@ export type Stage = { n: number; label: string; enabled: boolean; why?: string }
 // lower body left the frame, and the background drifted).
 export const CAM = "One continuous shot with natural, unhurried movement. The camera stays at the same distance with her whole body in frame from head to knees: no zooming in, no close-up, no cuts. The background stays exactly the same.";
 export const REAL = "Real amateur look: unretouched skin on her face and body with visible pores, a few small blemishes, faint redness and uneven tone; no makeup-smooth finish.";
+// Every clip must END on a clear view of her face: the next clip starts from that last frame, and a frame with closed
+// eyes or a turned head gives the model nothing to keep her face from (tests 12-04: the face changed at each hand-off).
+export const END = "In the last second she is standing still, facing the camera, head up, eyes open and looking into the lens with a relaxed expression, her face fully visible and her hair down as at the start.";
+export const END_BACK = "In the last second she is standing still with her back to the camera, her head turned to look back over her shoulder, eyes open, her face clearly visible.";
 // Used once her chest is bare: natural shape, not implants.
 export const NATURAL_BREASTS = "Her breasts are natural, soft and slightly uneven, with real weight and a gentle slope; they hang and move with gravity, not round and firm like implants.";
 const L = (...p: [string, number][]) => p.map(([id, strength]) => ({ id, strength }));
@@ -72,13 +76,13 @@ export function holdAction(n: number, o: Outfit, b: Body): { action: string; lor
   const bare = /topless|naked/.test(st) ? ` ${NATURAL_BREASTS}` : "";
   if (n === 4) {
     return {
-      action: `Fully naked, she slowly turns back around to face the camera and stands relaxed, shifting her weight. She stays naked; nothing is put back on. ${CAM} ${REAL}${bare}`,
+      action: `Fully naked, she slowly turns back around to face the camera and stands relaxed, shifting her weight. She stays naked; nothing is put back on. ${END} ${CAM} ${REAL}${bare}`,
       loras: L(["general", 0.5], ["boobphys", 0.6]),
       seconds: 3,
     };
   }
   return {
-    action: `She stays exactly as she is now, ${st}, standing and shifting her weight from one leg to the other, breathing, a small glance at the camera, one hand touching her hair. She does not take anything off and does not put anything back on; nothing about her clothing changes. ${CAM} ${REAL}${bare}`,
+    action: `She stays exactly as she is now, ${st}, standing and shifting her weight from one leg to the other, breathing, a small glance at the camera, one hand touching her hair. She does not take anything off and does not put anything back on; nothing about her clothing changes. ${END} ${CAM} ${REAL}${bare}`,
     loras: stageAction(n, o, b).loras,
     seconds: 3,
   };
@@ -101,7 +105,7 @@ export function stageAction(n: number, o: Outfit, b: Body): { action: string; lo
     const shades = o.sunglasses ? "She takes off her sunglasses and sets them aside. " : "";
     const clothes = dress ? `her ${top}` : `her ${top} and ${bottoms}`;
     return {
-      action: `${pose}${shades}She moves subtly and naturally, shifting her weight, touching her hair and turning slightly, while ${clothes} move with her: realistic fabric folds, creases and stretch. She stays fully dressed for the whole video: her clothes stay in place, she does not lift, open or remove anything, and no underwear shows. ${CAM} ${REAL}`,
+      action: `${pose}${shades}She moves subtly and naturally, shifting her weight, touching her hair and turning slightly, while ${clothes} move with her: realistic fabric folds, creases and stretch. She stays fully dressed for the whole video: her clothes stay in place, she does not lift, open or remove anything, and no underwear shows. ${END} ${CAM} ${REAL}`,
       loras: [], seconds: 5,
     };
   }
@@ -131,7 +135,7 @@ export function stageAction(n: number, o: Outfit, b: Body): { action: string; lo
       reveal = `, revealing her bare breasts, which settle with a soft natural bounce. ${NATURAL_BREASTS} From then on she stays topless for the rest of the video; ${what} is gone and does not come back. Her ${bottoms} stay on, fastened, the whole time.`;
       loras = L(["boobphys", 0.6], ["general", 0.3]);
     }
-    return { action: `${how[top] || how["t-shirt"]}${reveal} ${CAM} ${REAL}`, loras, seconds: 5 };
+    return { action: `${how[top] || how["t-shirt"]}${reveal} ${END} ${CAM} ${REAL}`, loras, seconds: 5 };
   }
 
   if (n === 2) {
@@ -147,7 +151,7 @@ export function stageAction(n: number, o: Outfit, b: Body): { action: string; lo
       ? `She is now in her ${panties}; the ${bottoms} are gone and do not come back.`
       : `Her bottom half is now bare; the ${bottoms} are gone and do not come back.`;
     return {
-      action: `${how[bottoms] || how.jeans}, ${jiggle}. She stays facing the camera. ${after}${bra ? ` Her ${bra} stays on the whole time.` : ""} ${CAM} ${REAL}`,
+      action: `${how[bottoms] || how.jeans}, ${jiggle}. She stays facing the camera. ${after}${bra ? ` Her ${bra} stays on the whole time.` : ""} ${END} ${CAM} ${REAL}`,
       loras: panties ? L(["boobphys", 0.5], ["general", 0.3]) : L(["general", 0.5], ["anatomy", 0.4], ["boobphys", 0.5]),
       seconds: 5,
     };
@@ -160,7 +164,7 @@ export function stageAction(n: number, o: Outfit, b: Body): { action: string; lo
       : braKind === "sports bra" ? "She crosses her arms, takes hold of the band of her sports bra and slowly pulls it up and off over her head"
       : "She reaches both arms behind her back, elbows out, and unhooks the clasp between her shoulder blades (the bra fastens at the back, not the front). The band loosens; she rolls her shoulders forward, slides the straps down her arms one at a time and lets the cups fall away from her chest";
     return {
-      action: `${how}, revealing her bare breasts, which drop slightly and settle with a soft, subtle natural bounce. ${NATURAL_BREASTS} She glances down, then back at the camera. From then on she stays topless for the rest of the video; the bra is gone and does not come back.${panties ? ` Her ${panties} ${plural(panties) ? "stay" : "stays"} on the whole time.` : ""} ${CAM} ${REAL}`,
+      action: `${how}, revealing her bare breasts, which drop slightly and settle with a soft, subtle natural bounce. ${NATURAL_BREASTS} She glances down, then back at the camera. From then on she stays topless for the rest of the video; the bra is gone and does not come back.${panties ? ` Her ${panties} ${plural(panties) ? "stay" : "stays"} on the whole time.` : ""} ${END} ${CAM} ${REAL}`,
       loras: L(["boobphys", 0.7], ["general", 0.4]), seconds: 5,
     };
   }
@@ -170,7 +174,7 @@ export function stageAction(n: number, o: Outfit, b: Body): { action: string; lo
     const [it, are] = plural(what) ? ["them", "are"] : ["it", "is"];
     // Wiggle, then turn away: pulled down from behind. The pause that follows is the turn back to the camera.
     return {
-      action: `She hooks her thumbs into the sides of her ${what}, gives her hips a small wiggle, then turns around so her back is to the camera and slowly slides ${it} down over her butt and down her thighs, bending forward slightly, seen from behind, and steps out of ${it} one foot at a time. She ends standing with her back to the camera, looking back over her shoulder. From then on she is fully naked for the rest of the video; the ${what} ${are} gone and ${are === "is" ? "does" : "do"} not come back. ${CAM} ${REAL}`,
+      action: `She hooks her thumbs into the sides of her ${what}, gives her hips a small wiggle, then turns around so her back is to the camera and slowly slides ${it} down over her butt and down her thighs, bending forward slightly, seen from behind, and steps out of ${it} one foot at a time. From then on she is fully naked for the rest of the video; the ${what} ${are} gone and ${are === "is" ? "does" : "do"} not come back. ${END_BACK} ${CAM} ${REAL}`,
       loras: L(["general", 0.5], ["anatomy", 0.5], ["boobphys", 0.4]), seconds: 5,
     };
   }
@@ -182,7 +186,7 @@ export function stageAction(n: number, o: Outfit, b: Body): { action: string; lo
     bendover: "Fully naked, she turns around and slowly bends over, seen from behind, then looks back at the camera over her shoulder.",
   };
   return {
-    action: `${fin[o.finale] || fin.pose} She stays naked for the whole video. ${NATURAL_BREASTS} ${CAM} ${REAL}`,
+    action: `${fin[o.finale] || fin.pose} She stays naked for the whole video. ${NATURAL_BREASTS} ${END} ${CAM} ${REAL}`,
     loras: o.finale === "bendover" ? L(["general", 0.6], ["anatomy", 0.5], ["boobphys", 0.5]) : L(["general", 0.5], ["boobphys", 0.6]),
     seconds: 5,
   };

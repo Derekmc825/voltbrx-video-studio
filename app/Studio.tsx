@@ -211,7 +211,12 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
           const r = await fetch("/api/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requestId: j.requestId, statusUrl: j.statusUrl, responseUrl: j.responseUrl, backend: j.backend }) });
           const s = await r.json();
           if (s.state === "done") patch(j.id, { finishedAt: s.finishedAt ?? Date.now(), lastFrame: s.lastFrame, state: "done", videoUrl: s.videoUrl, images: s.images, seed: s.seed ?? j.seed, demo: s.demo, kind: s.kind, cost: s.cost, gpuSeconds: s.seconds });
-          else if (s.state === "failed") patch(j.id, { finishedAt: Date.now(), state: "failed", error: typeof s.error === "string" ? s.error : JSON.stringify(s.error ?? "Failed").slice(0, 300) });
+          else if (s.state === "failed") {
+            const raw = typeof s.error === "string" ? s.error : JSON.stringify(s.error ?? "Failed").slice(0, 300);
+            // The RunPod worker's ComfyUI sometimes crashes; retries within a few minutes hit the same broken worker.
+            const crashed = /ComfyUI (server|HTTP).*(not reachable|unreachable)/i.test(raw);
+            patch(j.id, { finishedAt: Date.now(), state: "failed", error: crashed ? "The GPU worker crashed (not your prompt). Wait about 5 minutes without sending anything, then press Redo this step / Generate again." : raw });
+          }
           else if (s.state !== j.state) patch(j.id, { state: s.state });
         } catch {}
       });
