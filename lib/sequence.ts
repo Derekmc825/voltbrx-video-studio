@@ -86,7 +86,7 @@ export function stageAction(n: number, o: Outfit, b: Body): { action: string; lo
     const shades = o.sunglasses ? "She takes off her sunglasses and sets them aside. " : "";
     const clothes = dress ? `her ${top}` : `her ${top} and ${bottoms}`;
     return {
-      action: `${pose}${shades}She moves subtly and naturally, shifting her weight, touching her hair and turning slightly, while ${clothes} move with her: realistic fabric folds, creases and stretch. She stays fully clothed for the whole video. ${CAM} ${REAL}`,
+      action: `${pose}${shades}She moves subtly and naturally, shifting her weight, touching her hair and turning slightly, while ${clothes} move with her: realistic fabric folds, creases and stretch. She stays fully dressed for the whole video: her clothes stay in place, she does not lift, open or remove anything, and no underwear shows. ${CAM} ${REAL}`,
       loras: [], seconds: 5,
     };
   }

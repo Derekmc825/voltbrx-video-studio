@@ -225,7 +225,9 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     chest: !wearNow.top || (!wornTop(body) && (seqStage ?? 1) >= 1),
     intimate: !wearNow.bottom || (!wornBottom(body) && (seqStage ?? 2) >= 2),
   };
-  const bodyText = nsfw ? describeBody(body, wearNow ?? undefined, visNow) : "";
+  // In a sequence / plan the underwear is never listed in the description: each stage's own wording names it when it
+  // shows. (Test 12-04: "Underneath she wears a bra and thong" made the clothed clip lift her shirt to show them.)
+  const bodyText = nsfw ? describeBody(body, wearNow ? { top: false, bottom: false } : undefined, visNow) : "";
   const sceneText = nsfw ? describeScene(body, !!file) : "";
   // Order: your idea, body & look, action wording, then the scene (last, so it wins over anything in the action).
   // In the undress sequence / a plan, the stages say what she's wearing, so "wearing ..." is dropped from the idea.
