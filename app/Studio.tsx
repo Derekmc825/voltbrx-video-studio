@@ -277,7 +277,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   async function continueFrom(url: string, stage?: number, hold?: boolean, run?: string, pIdx?: number, last?: string) {
     try {
       let blob: Blob;
-      if (last) blob = await (await fetch(last)).blob(); // lossless frame saved by the worker
+      if (last) blob = pIdx != null && run === seqRun ? await handoffFrame(last) : await (await fetch(last)).blob(); // lossless frame saved by the worker
       else {
       const v = document.createElement("video");
       v.muted = true; v.playsInline = true; v.crossOrigin = "anonymous"; v.preload = "auto"; v.src = url;
@@ -413,19 +413,36 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     const steps = expandPlan(plan, presetList, outfit, body);
     if (!steps.length) return;
     setRunRef("");
-    if (file) resize(file, 768, 0.9, "auto").then(toDataUrl).then(setRunRef).catch(() => {});
+    if (file) resize(file, 1280, 0.92, "auto").then(toDataUrl).then(setRunRef).catch(() => {});
     setPlanSteps(steps);
     loadStep(0, steps, Math.random().toString(36).slice(2, 8));
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   const endPlan = () => { setPlanIdx(null); setStepWear(null); };
+  // Hand-off frame for the next clip: the previous clip's last frame (body, pose, background) with the face from the
+  // plan's original start image blended back on, so her face can't drift clip to clip. Falls back to the plain frame.
+  const [anchorNote, setAnchorNote] = useState("");
+  async function handoffFrame(last: string): Promise<Blob> {
+    if (outfit.keepFace !== false && runRef) {
+      try {
+        const r = await fetch("/api/anchor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: last, ref: runRef }) });
+        const d = await r.json();
+        if (r.ok && d.url) {
+          setAnchorNote(d.applied ? "Start frame: her original face was blended back on." : `Start frame: face not re-applied (${String(d.note).replace(/^skipped: /, "")}).`);
+          return await (await fetch(d.url)).blob();
+        }
+      } catch {}
+    }
+    setAnchorNote("");
+    return await (await fetch(last)).blob();
+  }
   // Redo one step of the running plan: start again from the previous step's last frame (newest finished version).
   async function redoStep(j: Job) {
     if (j.planIdx == null || !j.run || j.run !== seqRun || !planSteps[j.planIdx]) return;
     if (j.planIdx > 0) {
       const prev = jobs.filter((x) => x.run === j.run && x.planIdx === j.planIdx! - 1 && x.state === "done" && x.lastFrame).sort((a, b) => b.createdAt - a.createdAt)[0];
       if (!prev?.lastFrame) { setError("Can't redo: the previous step's last frame isn't saved."); return; }
-      const blob = await (await fetch(prev.lastFrame)).blob();
+      const blob = await handoffFrame(prev.lastFrame);
       onFile(new File([blob], "last-frame.png", { type: "image/png" }));
     } else if (!file) { setError("To redo the first step, load the original start image again first."); return; }
     loadStep(j.planIdx, planSteps, j.run);
@@ -528,6 +545,8 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                     <select value={outfit.finale} onChange={(e) => setOutfit({ ...outfit, finale: e.target.value })}>{FINALES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
                   <label className="check body__f" style={{ alignSelf: "end" }}>
                     <input type="checkbox" checked={outfit.pauses} onChange={(e) => setOutfit({ ...outfit, pauses: e.target.checked })} /><span>3 s pause after each stage</span></label>
+                  <label className="check body__f" style={{ alignSelf: "end" }}>
+                    <input type="checkbox" checked={outfit.keepFace !== false} onChange={(e) => setOutfit({ ...outfit, keepFace: e.target.checked })} /><span>Keep her face from the first image</span></label>
                   <label className="check body__f" style={{ alignSelf: "end" }}>
                     <input type="checkbox" checked={outfit.sunglasses} onChange={(e) => setOutfit({ ...outfit, sunglasses: e.target.checked })} /><span>Wearing sunglasses</span></label>
                 </div>
@@ -705,6 +724,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
           {nsfw && (
             <div className="guide">
               <button type="button" className="guide__go" onClick={() => setWiz(0)}>Guided setup</button>
+              {anchorNote && planIdx != null && <span className="note" style={{ margin: 0, color: "var(--accent-2)" }}>{anchorNote}</span>}
               <span className="note" style={{ margin: 0 }}>{planIdx != null && planSteps[planIdx] ? `Plan loaded: step ${planIdx + 1} of ${planSteps.length} (${planSteps[planIdx].label}). Press Generate, then “Continue” on the finished clip.` : activeName ? `Loaded: ${activeName}. Press Generate.` : "Answer a few questions and everything below is set for you."}</span>
             </div>
           )}
