@@ -23,6 +23,10 @@ export async function POST(req: Request) {
   const input: Record<string, unknown> = { prompt: b.prompt.slice(0, 1500), resolution: b.resolution };
   if (!t2v) input.image_url = b.imageUrl;
   if (typeof b.seed === "number") input.seed = b.seed;
+  // Content filters: off wherever fal lets an account choose. Wan 2.2 accepts this for everyone.
+  // Wan 2.6 only accepts "off" once fal has approved the account, so it's opt-in via FAL_WAN26_FILTER_OFF=1.
+  if (m.family === "2.2") { input.enable_safety_checker = false; input.enable_output_safety_checker = false; }
+  else if (process.env.FAL_WAN26_FILTER_OFF === "1") input.enable_safety_checker = false;
 
   if (m.family === "2.2") {
     input.aspect_ratio = t2v && b.aspect === "auto" ? "16:9" : b.aspect;
