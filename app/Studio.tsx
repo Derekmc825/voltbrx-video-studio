@@ -14,6 +14,7 @@ type Job = {
   aspect: Aspect;
   seconds: number;
   sound?: boolean;
+  t2v?: boolean; // made from the prompt only, no photo
   thumb: string; // small data URL of the product photo
   imageUrl: string; // fal storage URL (empty in demo mode)
   requestId?: string;
@@ -57,7 +58,7 @@ export default function Studio({ demo }: { demo: boolean }) {
   const [over, setOver] = useState(false);
   const [product, setProduct] = useState("black oversized VOLT BRX graphic t-shirt");
   const [extra, setExtra] = useState("");
-  const [picked, setPicked] = useState<string[]>(["turntable"]);
+  const [picked, setPicked] = useState<string[]>([]);
   const [modelId, setModelId] = useState(MODELS[0].id);
   const [resolution, setResolution] = useState<Resolution>("720p");
   const [aspect, setAspect] = useState<Aspect>("9:16");
@@ -107,7 +108,10 @@ export default function Studio({ demo }: { demo: boolean }) {
 
   const secs = lengthOf(model, seconds); // the length this model will actually make
   const withSound = model.sound === "toggle" && sound;
-  const cost = useMemo(() => picked.length * model.price(resolution, secs, withSound), [picked, model, resolution, secs, withSound]);
+  // Your prompt alone makes one video; each picked shot style makes one video (with your prompt added).
+  const count = picked.length || (extra.trim() ? 1 : 0);
+  const cost = useMemo(() => count * model.price(resolution, secs, withSound), [count, model, resolution, secs, withSound]);
+  const needsPhoto = !file && !model.t2vId;
 
   async function submit(base: Omit<Job, "id" | "state" | "createdAt">, seed?: number) {
     const id = Math.random().toString(36).slice(2);
@@ -115,7 +119,7 @@ export default function Studio({ demo }: { demo: boolean }) {
     const r = await fetch("/api/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ imageUrl: base.imageUrl || "demo", prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, sound: base.sound, seed }),
+      body: JSON.stringify({ imageUrl: base.imageUrl, prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, sound: base.sound, seed }),
     });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
@@ -123,20 +127,27 @@ export default function Studio({ demo }: { demo: boolean }) {
   }
 
   async function generate() {
-    if (!file || !picked.length) return;
+    if (!count || needsPhoto) return;
     setBusy(true); setError("");
     try {
-      const blob = await resize(file, 1600, 0.9, aspect);
-      const thumb = await toDataUrl(await resize(file, 360, 0.8, aspect));
-      const fd = new FormData();
-      fd.append("file", blob, "product.jpg");
-      const up = await fetch("/api/upload", { method: "POST", body: fd });
-      const u = await up.json();
-      if (!up.ok) throw new Error(u.error || "Upload failed");
-      const imageUrl = u.demo ? "" : u.url; // demo: don't keep the big data URL
+      let imageUrl = "", thumb = "";
+      if (file) {
+        const blob = await resize(file, 1600, 0.9, aspect);
+        thumb = await toDataUrl(await resize(file, 360, 0.8, aspect));
+        const fd = new FormData();
+        fd.append("file", blob, "product.jpg");
+        const up = await fetch("/api/upload", { method: "POST", body: fd });
+        const u = await up.json();
+        if (!up.ok) throw new Error(u.error || "Upload failed");
+        imageUrl = u.demo ? "demo-photo" : u.url; // demo: don't keep the big data URL
+      }
+      const common = { model: modelId, resolution, aspect, seconds: secs, sound: withSound, thumb, imageUrl, t2v: !file };
+      if (!picked.length) {
+        await submit({ ...common, presetName: "Your prompt", prompt: extra.trim() });
+      }
       for (const pid of picked) {
         const preset = PRESETS.find((p) => p.id === pid)!;
-        await submit({ presetName: preset.name, prompt: buildPrompt(preset, product, extra), model: modelId, resolution, aspect, seconds: secs, sound: withSound, thumb, imageUrl });
+        await submit({ ...common, presetName: preset.name, prompt: buildPrompt(preset, product, extra) });
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -157,7 +168,13 @@ export default function Studio({ demo }: { demo: boolean }) {
 
       <div className="grid">
         <section className="panel">
-          <h2>1 · Product photo</h2>
+          <h2>1 · Your prompt</h2>
+          <label className="field">
+            <span>Describe the video: what moves, the camera, the light, the setting</span>
+            <textarea style={{ minHeight: 110 }} value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="e.g. Camera slowly orbits the shirt on a mannequin in a dark studio, neon pink and teal rim light, light smoke drifting. The logo and print stay sharp and unchanged." />
+          </label>
+
+          <h2 style={{ marginTop: 18 }}>2 · Product photo <small className="opt">optional</small></h2>
           <div
             className={`drop${over ? " is-over" : ""}`}
             onClick={() => inputRef.current?.click()}
@@ -168,14 +185,11 @@ export default function Studio({ demo }: { demo: boolean }) {
             {preview ? <img src={preview} alt="Product" /> : <div>Drop a product photo here<br /><small>or click to choose · JPG / PNG / WebP</small></div>}
           </div>
           <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
-          <p className="note">Best results: one clear shirt photo (front), plain background, the print fully visible.</p>
+          {preview && <button className="link" style={{ marginTop: 8 }} onClick={() => { setFile(null); setPreview(""); if (inputRef.current) inputRef.current.value = ""; }}>Remove photo</button>}
+          <p className="note">{file ? "The video starts from this photo, so your real print shows." : "No photo = the model invents the shirt from your words (your real logo won't appear)."}</p>
 
-          <label className="field" style={{ marginTop: 12 }}>
-            <span>What is it? (goes into the prompt)</span>
-            <input className="input" value={product} onChange={(e) => setProduct(e.target.value)} />
-          </label>
-
-          <h2 style={{ marginTop: 18 }}>2 · Shots</h2>
+          <h2 style={{ marginTop: 18 }}>3 · Shot styles <small className="opt">optional</small></h2>
+          <p className="note" style={{ marginTop: -6, marginBottom: 10 }}>Pick none to use only your prompt. Each style picked makes its own video, with your prompt added.</p>
           <div className="presets">
             {PRESETS.map((p) => (
               <button key={p.id} type="button" className={`preset${picked.includes(p.id) ? " is-on" : ""}`} onClick={() => toggle(p.id)} aria-pressed={picked.includes(p.id)}>
@@ -183,12 +197,14 @@ export default function Studio({ demo }: { demo: boolean }) {
               </button>
             ))}
           </div>
-          <label className="field">
-            <span>Extra direction (optional)</span>
-            <textarea value={extra} onChange={(e) => setExtra(e.target.value)} placeholder="e.g. neon pink and teal rim light, LEGO bricks scattered on the floor" />
-          </label>
+          {picked.length > 0 && (
+            <label className="field">
+              <span>What is the product? (used by the shot styles)</span>
+              <input className="input" value={product} onChange={(e) => setProduct(e.target.value)} />
+            </label>
+          )}
 
-          <h2 style={{ marginTop: 18 }}>3 · Output</h2>
+          <h2 style={{ marginTop: 18 }}>4 · Output</h2>
           <label className="field">
             <span>Model</span>
             <select value={modelId} onChange={(e) => setModelId(e.target.value)}>
@@ -235,9 +251,10 @@ export default function Studio({ demo }: { demo: boolean }) {
             </label>
           )}
 
-          <button className="go" disabled={!file || !picked.length || busy} onClick={generate}>
-            {busy ? "Starting…" : `Generate ${picked.length || ""} video${picked.length === 1 ? "" : "s"}`}
+          <button className="go" disabled={!count || needsPhoto || busy} onClick={generate}>
+            {busy ? "Starting…" : !count ? "Write a prompt or pick a style" : `Generate ${count} video${count === 1 ? "" : "s"}`}
           </button>
+          {needsPhoto && <p className="err">{model.name} needs a product photo. Add one, or pick another model.</p>}
           <p className="cost">Estimated cost ≈ ${cost.toFixed(2)} on fal.ai {demo && "(demo mode: free, no real video)"}</p>
           {error && <p className="err">{error}</p>}
         </section>
@@ -252,19 +269,23 @@ export default function Studio({ demo }: { demo: boolean }) {
                   {j.state === "done" && j.videoUrl ? (
                     <video src={j.videoUrl} controls loop muted playsInline autoPlay />
                   ) : (
-                    <img className={j.state === "done" && j.demo ? "demo" : ""} src={j.thumb} alt="" style={{ opacity: j.state === "done" ? 1 : 0.45 }} />
+                    j.thumb ? (
+                      <img className={j.state === "done" && j.demo ? "demo" : ""} src={j.thumb} alt="" style={{ opacity: j.state === "done" ? 1 : 0.45 }} />
+                    ) : (
+                      <p className={`job__text${j.state === "done" && j.demo ? " demo" : ""}`}>{j.prompt}</p>
+                    )
                   )}
                   {(j.state === "queued" || j.state === "running") && <span className="spin" />}
                   <span className="job__state" data-s={j.state}>{j.state === "done" && j.demo ? "demo" : j.state}</span>
                 </div>
                 <div className="job__body">
                   <b>{j.presetName}</b>
-                  <span className="job__meta">{getModel(j.model)?.name} · {j.resolution} · {j.aspect}{` · ${j.seconds}s`}{j.sound ? " · sound" : ""}{j.seed != null ? ` · seed ${j.seed}` : ""}</span>
+                  <span className="job__meta">{getModel(j.model)?.name} · {j.resolution} · {j.aspect}{` · ${j.seconds}s`}{j.sound ? " · sound" : ""}{j.t2v ? " · no photo" : ""}{j.seed != null ? ` · seed ${j.seed}` : ""}</span>
                   {j.error && <span className="err" style={{ marginTop: 0 }}>{j.error}</span>}
                   <div className="job__actions">
                     {j.videoUrl && <a className="link" href={j.videoUrl} target="_blank" rel="noreferrer">Open / download</a>}
                     <button className="link" onClick={() => navigator.clipboard.writeText(j.prompt)}>Copy prompt</button>
-                    {(j.state === "done" || j.state === "failed") && (j.imageUrl || j.demo) && (
+                    {(j.state === "done" || j.state === "failed") && (j.imageUrl || j.t2v || j.demo) && (
                       <button className="link" onClick={() => submit({ ...j, error: undefined, videoUrl: undefined, seed: undefined })}>Try again</button>
                     )}
                     <button className="link" onClick={() => setJobs((js) => js.filter((x) => x.id !== j.id))}>Remove</button>

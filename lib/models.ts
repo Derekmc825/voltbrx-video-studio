@@ -10,7 +10,8 @@ export type Length =
   | { kind: "choice"; options: number[] }; // duration enum
 
 export type ModelInfo = {
-  id: string; // fal endpoint id
+  id: string; // fal endpoint id (image-to-video)
+  t2vId?: string; // text-to-video endpoint, used when no photo is given
   family: "2.2" | "2.6";
   name: string;
   note: string;
@@ -23,6 +24,7 @@ export type ModelInfo = {
 export const MODELS: ModelInfo[] = [
   {
     id: "fal-ai/wan/v2.2-a14b/image-to-video/turbo",
+    t2vId: "fal-ai/wan/v2.2-a14b/text-to-video/turbo",
     family: "2.2",
     name: "Wan 2.2 Turbo",
     note: "Fast and cheapest, ~5 s, no sound, max 720p. Best for drafts.",
@@ -33,6 +35,7 @@ export const MODELS: ModelInfo[] = [
   },
   {
     id: "fal-ai/wan/v2.2-a14b/image-to-video",
+    t2vId: "fal-ai/wan/v2.2-a14b/text-to-video",
     family: "2.2",
     name: "Wan 2.2 A14B",
     note: "Wan 2.2 best quality, 2–10 s, no sound, max 720p.",
@@ -45,7 +48,7 @@ export const MODELS: ModelInfo[] = [
     id: "wan/v2.6/image-to-video/flash",
     family: "2.6",
     name: "Wan 2.6 Flash",
-    note: "1080p, 5/10/15 s, optional sound. Sound off costs half.",
+    note: "1080p, 5/10/15 s, optional sound. Sound off costs half. Needs a photo.",
     resolutions: ["720p", "1080p"],
     length: { kind: "choice", options: [5, 10, 15] },
     sound: "toggle",
@@ -53,6 +56,7 @@ export const MODELS: ModelInfo[] = [
   },
   {
     id: "wan/v2.6/image-to-video",
+    t2vId: "wan/v2.6/text-to-video",
     family: "2.6",
     name: "Wan 2.6",
     note: "Wan 2.6 full model, 1080p, 5/10/15 s. Highest quality, highest price.",
