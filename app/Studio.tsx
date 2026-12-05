@@ -39,6 +39,9 @@ type Job = {
   planIdx?: number; // step of the plan this clip was made for
   lastFrame?: string; // the clip's final frame as a lossless PNG (saved by the worker); the next clip starts from it
   steps?: number; // NSFW: sampling steps (4 = fast, 8 = realism)
+  pick?: number; // prompt-only attire edit: which image of the batch is hers
+  faceRef?: string; // prompt-only attire edit: her original image, whose face is pasted back
+  faced?: boolean;
   accelHigh?: number; // full Wan 2.2: lightx2v strengths
   accelLow?: number;
   thumb: string; // small data URL of the product photo
@@ -288,7 +291,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     const r = await fetch("/api/image", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ backend: base.backend, model: base.model, prompt: base.prompt, aspect: base.aspect, count: base.count, strength: base.strength, imageUrl: base.t2v ? "" : base.imageUrl, imageData, loras: dressedStill ? [] : base.loras, negative: dressedStill ? `nude, naked, topless, bare breasts, nipples, exposed body, underwear only, lingerie${(body.framing || "full") === "waist" ? "" : ", close-up, portrait, headshot, upper body only, cropped legs, cropped at the waist"}` : undefined }),
+      body: JSON.stringify({ backend: base.backend, model: base.model, prompt: base.prompt, aspect: base.aspect, count: base.count, strength: base.strength, imageUrl: base.t2v ? "" : base.imageUrl, imageData, dress: dressedStill ? dressText : undefined, loras: dressedStill ? [] : base.loras, negative: dressedStill ? `nude, naked, topless, bare breasts, nipples, exposed body, underwear only, lingerie${(body.framing || "full") === "waist" ? "" : ", close-up, portrait, headshot, upper body only, cropped legs, cropped at the waist"}` : undefined }),
     });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
@@ -307,8 +310,21 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     const r = await fetch("/api/attire", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source, imageData, state, body, outfit: outfitText, engine: imgModel.id === "runpod-wan-image" ? "wan" : "zimage" }) });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
-    else patch(id, { requestId: q.requestId, demo: q.demo, seed: q.seed, prompt: q.prompt || "" });
+    else patch(id, { requestId: q.requestId, demo: q.demo, seed: q.seed, prompt: q.prompt || "", pick: q.pick, faceRef: q.faceRef, t2v: q.mode === "prompt" ? true : undefined });
   }
+  // Prompt-only edits: keep her image from the batch, then paste her original face back on (Mac, Apple Vision).
+  useEffect(() => {
+    jobs.filter((j) => j.state === "done" && j.faceRef && !j.faced && j.images?.length).forEach(async (j) => {
+      patch(j.id, { faced: true });
+      const img = j.images![Math.min(j.images!.length, j.pick || 1) - 1];
+      patch(j.id, { images: [img] });
+      try {
+        const r = await fetch("/api/anchor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: img, ref: j.faceRef }) });
+        const d = await r.json();
+        if (r.ok && d.applied && d.url) patch(j.id, { images: [d.url] });
+      } catch {}
+    });
+  }, [jobs, patch]);
 
   // "Continue from last frame": the clip's final frame becomes the start image, so step-by-step actions chain smoothly.
   async function continueFrom(url: string, stage?: number, hold?: boolean, run?: string, pIdx?: number, last?: string) {

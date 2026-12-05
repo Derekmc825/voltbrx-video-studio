@@ -10,7 +10,7 @@ import path from "node:path";
 
 export const runtime = "nodejs";
 
-type Body = { backend?: "fal" | "runpod"; model: string; prompt: string; aspect: Aspect; count?: number; strength?: number; imageUrl?: string; imageData?: string; seed?: number; loras?: unknown; negative?: string };
+type Body = { backend?: "fal" | "runpod"; model: string; prompt: string; aspect: Aspect; count?: number; strength?: number; imageUrl?: string; imageData?: string; seed?: number; loras?: unknown; negative?: string; dress?: string };
 
 // Starts an image job (text-to-image, or image-to-image when a photo is given). Polled via /api/status like videos.
 export async function POST(req: Request) {
@@ -36,7 +36,12 @@ export async function POST(req: Request) {
     }
     const id = (r.body as { id: string }).id;
     // Made from a description alone (no input photo): mark it, so the attire tool knows this person is app-generated.
-    if (!image) await fs.mkdir(OUT_DIR, { recursive: true }).then(() => fs.writeFile(path.join(OUT_DIR, `${id}.origin`), "app\n"));
+    // It also keeps the seed, prompt and clothing sentence, so the attire buttons can redraw her with only the clothes changed.
+    if (!image) {
+      const dress = typeof b.dress === "string" && b.dress && b.prompt.includes(b.dress) ? b.dress : "";
+      await fs.mkdir(OUT_DIR, { recursive: true });
+      await fs.writeFile(path.join(OUT_DIR, `${id}.origin`), JSON.stringify({ app: true, seed, prompt: b.prompt.slice(0, 2600), dress, model: m.id, aspect: b.aspect, count }));
+    }
     track(id);
     return Response.json({ requestId: id, seed });
   }

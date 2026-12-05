@@ -6,11 +6,12 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { ATTIRE, attirePrompt, type AttireState } from "@/lib/attire";
+import { ATTIRE, attirePrompt, regenWear, type AttireState } from "@/lib/attire";
+import { imageSize } from "@/lib/imageModels";
 import { bodyNegative, type Body } from "@/lib/body";
 import { resolveLoras, withTriggers } from "@/lib/loras";
 import { NSFW_NEGATIVE } from "@/lib/presets";
-import { runpodFetch, runpodReady, wanAttireWorkflow, zImageAttireWorkflow } from "@/lib/runpod";
+import { runpodFetch, runpodReady, wanAttireWorkflow, zImageAttireWorkflow, zImageWorkflow } from "@/lib/runpod";
 import { OUT_DIR, track } from "@/lib/store";
 
 export const runtime = "nodejs";
@@ -32,16 +33,37 @@ export async function POST(req: Request) {
   const b = (await req.json()) as { source?: string; imageData?: string; state?: string; body?: Body; outfit?: string; seed?: number; engine?: string };
   const st = ATTIRE.find((x) => x.id === b.state);
   if (!st) return Response.json({ error: "Unknown attire state" }, { status: 400 });
-  const src = /^\/api\/file\/([A-Za-z0-9-]{6,80})-(\d{1,2})\.png$/.exec(b.source || "");
+  const src = /^\/api\/file\/([A-Za-z0-9-]{6,80}?)-(\d{1,2})(-face)?\.png$/.exec(b.source || "");
   const up = /^data:image\/(jpeg|png|webp);base64,(.+)$/s.exec(b.imageData || "");
   const made = src ? await fs.stat(path.join(OUT_DIR, `${src[1]}.origin`)).then(() => true, () => false) : false;
   if (st.undress && !made) return Response.json({ error: "Undress states only work on images generated in this app from a description. An uploaded image can get a new outfit." }, { status: 403 });
   if (!src && !up) return Response.json({ error: "No image" }, { status: 400 });
   if (up && up[2].length > 9_000_000) return Response.json({ error: "Image too large" }, { status: 413 });
 
+  // Prompt-only redraw (default for images made here with Z-Image): same seed and description, only the clothing
+  // sentence swapped. Bodies come out natural; the app then pastes her original face back on (see Studio).
+  if (src && made && b.engine !== "wan") {
+    const o = await fs.readFile(path.join(OUT_DIR, `${src[1]}.origin`), "utf8").then((t) => { try { return JSON.parse(t); } catch { return null; } });
+    if (o?.prompt && o.dress && typeof o.seed === "number" && o.prompt.includes(o.dress)) {
+      const body = (b.body && typeof b.body === "object" ? b.body : {}) as Body;
+      const wear = regenWear(st.id as AttireState, body, String(b.outfit || "").slice(0, 200));
+      const prompt = String(o.prompt).replace(o.dress, wear).slice(0, 2600);
+      const pick = Math.min(4, Math.max(1, Number(src[2]) || 1));
+      const size = imageSize("runpod-zimage", o.aspect || "9:16");
+      const input = zImageWorkflow({ prompt, seed: o.seed, ...size, count: pick, strength: 1 });
+      if (!runpodReady()) return Response.json({ demo: true, requestId: `demo-${Date.now()}`, seed: o.seed, prompt });
+      const r = await runpodFetch("/run", { method: "POST", body: JSON.stringify({ input }) });
+      if (!r.ok) return Response.json({ error: "RunPod rejected the job", detail: r.body }, { status: 502 });
+      const id = (r.body as { id: string }).id;
+      await fs.writeFile(path.join(OUT_DIR, `${id}.origin`), JSON.stringify({ app: true, seed: o.seed, prompt, dress: wear, model: "runpod-zimage", aspect: o.aspect, count: pick }));
+      track(id);
+      return Response.json({ requestId: id, seed: o.seed, prompt, pick, faceRef: b.source, mode: "prompt" });
+    }
+  }
+
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "vbx-attire-"));
   try {
-    const inFile = src ? path.join(OUT_DIR, `${src[1]}-${src[2]}.png`) : path.join(dir, `in.${up![1] === "jpeg" ? "jpg" : up![1]}`);
+    const inFile = src ? path.join(OUT_DIR, `${src[1]}-${src[2]}${src[3] || ""}.png`) : path.join(dir, `in.${up![1] === "jpeg" ? "jpg" : up![1]}`);
     if (!src) await fs.writeFile(inFile, Buffer.from(up![2], "base64"));
     const maskFile = path.join(dir, "mask.png");
     const { stdout } = await run(await tool(), [inFile, maskFile, st.region], { timeout: 90_000 });

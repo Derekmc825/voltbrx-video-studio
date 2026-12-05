@@ -31,3 +31,21 @@ export function attirePrompt(state: AttireState, b: Body, outfitText = ""): { pr
   const prompt = [who, wear, "A still photo of the same woman in the same pose, the same place and the same lighting; skin tone matches her face and arms.", REAL, describeScene(b, true)].filter(Boolean).join(" ");
   return { prompt, loras };
 }
+
+// Prompt-only edit: the sentence that replaces the original clothing sentence. Only adds what the new state shows
+// (bare chest, underwear cut, pubic hair...), so the rest of the prompt and the seed stay the same and she stays her.
+export function regenWear(state: AttireState, b: Body, outfitText = ""): string {
+  const bra = noArt(wornTop(b)), panties = noArt(wornBottom(b));
+  const chest = state === "naked" || ((state === "top" || state === "underwear") && !bra);
+  const intimate = state === "naked" || ((state === "bottom" || state === "underwear") && !panties);
+  const split = (t: string) => t.split(/(?<=\.)\s+/).filter(Boolean);
+  const base = new Set(split(describeBody(b, { top: false, bottom: false }, { chest: false, intimate: false })));
+  const extra = split(describeBody(b, { top: false, bottom: false }, { chest, intimate })).filter((x) => !base.has(x)).join(" ");
+  let wear = "";
+  if (state === "outfit") wear = `She is fully dressed, wearing ${outfitText.trim().replace(/\.$/, "") || "a casual outfit"}.`;
+  if (state === "top") wear = bra ? `She has no top on: on her upper body she wears only her ${bra}, still wearing her pants. ${underwearDetail(b, { top: true, bottom: false })}` : "She is topless, her bare breasts visible, still wearing her pants.";
+  if (state === "bottom") wear = panties ? `She has no pants on: below the waist she wears only her ${panties}, still wearing her top. ${underwearDetail(b, { top: false, bottom: true })}` : "She is bare from the waist down, still wearing her top.";
+  if (state === "underwear") wear = `She wears only ${bra ? `her ${bra}` : "nothing on top, her breasts bare,"} and ${panties ? `her ${panties}` : "plain cotton panties"}, nothing else, barefoot. ${underwearDetail(b, { top: !!bra, bottom: !!panties })}`;
+  if (state === "naked") wear = "She is completely naked, no clothing at all, barefoot.";
+  return [wear, extra].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+}
