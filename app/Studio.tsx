@@ -744,6 +744,12 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
           {dropZone}
           <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
           {removePhoto}
+          {nsfw && isImage && file && (
+            <p className="note" style={{ marginBottom: 6 }}>
+              <button type="button" className="link" title="Repaints only her clothes with a different outfit; her face and the background stay as they are" onClick={() => changeAttire("outfit")}>New outfit on this photo (keeps her face)</button>
+              {" "}· Shirt off, Underwear and Naked only work on a woman generated here from a description (leave this box empty).
+            </p>
+          )}
           <p className="note">{isImage ? (file ? "Your prompt says what to change in this photo." : "No photo = a new image from your prompt alone.") : nsfw ? (file ? "The video starts from this image." : "No image = made from your prompt alone.") : file ? "The video starts from this photo, so your real print shows." : "No photo = the model invents the shirt from your words (your real logo won't appear)."}</p>
 
           <h2 style={{ marginTop: 18 }}>2 · Your prompt</h2>
