@@ -10,7 +10,6 @@ import { BODY_FIELDS, bodyNegative, describeBody, describeScene, stripClothes, w
 import { expandPlan, itemLabel, stepAction, type PlanItem, type Step } from "@/lib/plan";
 import { BOTTOMS, DEFAULT_OUTFIT, FINALES, PANTY_VIEWS, POSES, TOPS, holdAction, nextStage, stageAction, stages, stillWearing, type Outfit } from "@/lib/sequence";
 
-
 type JobState = "uploading" | "queued" | "running" | "done" | "failed";
 type Job = {
   id: string;
