@@ -120,7 +120,7 @@ export function describeBody(b: Body, keep: { top: boolean; bottom: boolean } = 
   const breast = [g("breasts"), g("shape")].filter(Boolean).join(", ");
   const nip = !vis.chest ? "" : [g("areola") ? `${g("areola")} areolas` : "", g("nipple") ? `${g("nipple")} nipples` : ""].filter(Boolean).join(" and ");
   if (breast || nip) parts.push(`She has ${breast ? `${breast} breasts` : "breasts"}${nip ? ` with ${nip}` : ""}.`);
-  if (g("tan") === "bikini") parts.push("She has visible bikini tan lines.");
+  if (g("tan") === "bikini") parts.push("She has clear bikini tan lines: noticeably paler skin where a bikini top and bottom covered her, contrasting with the tan on the rest of her body.");
   if (g("tan") === "none") parts.push("Even skin tone, no tan lines.");
   if (g("butt")) parts.push(`She has a ${g("butt")} butt.`);
 
