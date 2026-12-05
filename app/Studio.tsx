@@ -247,7 +247,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     setError("");
     setFile(f);
     setPreview(nextPreview);
-    if (upload && nsfw) { setAttireUpload(true); setAttireState("naked"); setAttireSrc(nextPreview); }
+    if (upload && nsfw) { setAttireUpload(true); setAttireState("outfit"); setAttireSrc(nextPreview); }
   };
 
   const secs = lengthOf(model, seconds); // the length this model will actually make
@@ -824,10 +824,11 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                 {attireState !== "naked" && attireState !== "outfit" && bodyGroup("Underwear")}
               </div>}
               <button type="button" className="go" style={{ marginTop: 10 }} onClick={() => { if (attireUpload) changeAttire("outfit"); else changeAttire(attireState, attireSrc); window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" }); }}>
-                Generate: {ATTIRE.find((a) => a.id === attireState)?.label} · about $0.01
+                Generate: {ATTIRE.find((a) => a.id === (attireUpload ? "outfit" : attireState))?.label} · about $0.01
               </button>
             </div>
           )}
+
           <h2>1 · {isImage ? "Photo to edit" : nsfw ? "Start image" : "Product photo"} <small className="opt">optional</small></h2>
           {dropZone}
           <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0], true)} />
