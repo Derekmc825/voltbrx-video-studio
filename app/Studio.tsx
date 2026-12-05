@@ -246,7 +246,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     setError("");
     setFile(f);
     setPreview(nextPreview);
-    if (upload && nsfw) { setAttireUpload(true); setAttireState("outfit"); setAttireSrc(nextPreview); }
+    if (upload && nsfw) { setAttireUpload(true); setAttireState("naked"); setAttireSrc(nextPreview); }
   };
 
   const secs = lengthOf(model, seconds); // the length this model will actually make
