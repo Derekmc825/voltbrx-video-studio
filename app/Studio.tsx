@@ -265,8 +265,9 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   ].filter(Boolean).join(" ");
   // Framing goes FIRST in the prompt: the model weighs the opening words most (it ignored a framing line at the end).
   const FRAME: Record<string, string> = {
-    full: "Full-length wide shot of a woman standing, her entire body in frame from the top of her head to her feet, shoes and floor visible, camera several meters away.",
-    knees: "Wide shot of a woman standing, framed from the top of her head down to her knees, camera a few meters away.",
+    // Head named first + "space above her head": "to her feet, shoes and floor visible" made the model crop the head (12-05).
+    full: "Full-length photo of a woman standing, seen from a distance. Her whole head and face are in the picture with clear space above her head, and her feet are at the bottom of the picture: nothing cut off at the top or bottom. Camera at chest height, several meters away.",
+    knees: "Photo of a woman standing, framed from above her head down to her knees: her whole head and face are in the picture with space above her head. Camera a few meters away.",
     waist: "Medium shot of a woman, framed from her head to her waist.",
   };
   const frameText = dressedStill ? FRAME[body.framing || "full"] || FRAME.full : "";
