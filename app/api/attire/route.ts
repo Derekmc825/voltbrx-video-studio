@@ -1,5 +1,6 @@
 // Attire change on a still image. The mask is made on this Mac (scripts/attiremask.swift), the repaint runs on RunPod.
-// Undress states only accept images this app generated from a description (an ".origin" marker written at that time);
+// Undress states only accept images this app generated from a description (an ".origin" marker written at that time),
+// including the last frame of a clip made from one (see /api/generate);
 // an uploaded image can only get a different clothed outfit.
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
   const b = (await req.json()) as { source?: string; imageData?: string; state?: string; body?: Body; outfit?: string; seed?: number; engine?: string };
   const st = ATTIRE.find((x) => x.id === b.state);
   if (!st) return Response.json({ error: "Unknown attire state" }, { status: 400 });
-  const src = /^\/api\/file\/([A-Za-z0-9-]{6,80}?)-(\d{1,2})(-face)?\.png$/.exec(b.source || "");
+  const src = /^\/api\/file\/([A-Za-z0-9-]{6,80}?)-(\d{1,2}|last|anchored)(-face)?\.png$/.exec(b.source || "");
   const up = /^data:image\/(jpeg|png|webp);base64,(.+)$/s.exec(b.imageData || "");
   const made = src ? await fs.stat(path.join(OUT_DIR, `${src[1]}.origin`)).then(() => true, () => false) : false;
   if (st.undress && !made) return Response.json({ error: "Undress states only work on images generated in this app from a description. An uploaded image can get a new outfit." }, { status: 403 });
@@ -81,7 +82,7 @@ export async function POST(req: Request) {
     const image = src ? await data(inFile) : b.imageData!;
     // Repaint strength: default per state; the request may set 0.5-1 (used for tuning).
     const dIn = Number((b as { denoise?: unknown }).denoise);
-    const denoise = Number.isFinite(dIn) && dIn >= 0.5 && dIn <= 1 ? dIn : st.id === "outfit" ? 0.85 : 0.92;
+    const denoise = Number.isFinite(dIn) && dIn >= 0.5 && dIn <= 1 ? dIn : st.id === "outfit" ? 0.8 : 0.92;
     const input = b.engine === "wan" ? wanAttireWorkflow({ prompt: withTriggers(prompt.slice(0, 2600), loras), negative: `${NSFW_NEGATIVE}, ${bodyNegative(body)}`, seed, width, height, denoise, image, mask: await data(maskFile), loras })
       : zImageAttireWorkflow({ prompt: prompt.slice(0, 2600), seed, width, height, denoise, image, mask: await data(maskFile) });
     if (!runpodReady()) return Response.json({ demo: true, requestId: `demo-${Date.now()}`, seed, prompt });

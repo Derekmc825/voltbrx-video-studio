@@ -28,6 +28,9 @@ export function attirePrompt(state: AttireState, b: Body, outfitText = ""): { pr
   if (state === "naked") { wear = "She is completely naked: no clothing and no underwear at all."; loras = [{ id: "general", strength: 0.4 }, { id: "anatomy", strength: 0.4 }]; }
   if ((state === "top" || state === "underwear") && chest) loras = [{ id: "general", strength: 0.3 }];
   if (state === "bottom" && intimate) loras = [{ id: "general", strength: 0.4 }, { id: "anatomy", strength: 0.4 }];
+  // New outfit (also used on uploads): describe only the clothes. The saved body picks (freckles, tan lines, room) and
+  // the "uneven skin" line don't match an uploaded photo and blotched her skin + changed her body (12-05).
+  if (state === "outfit") return { prompt: [wear, "A still photo of the same woman in the same pose, the same place and the same lighting. Her arms, legs and skin look exactly like the rest of her: smooth natural skin, the same tone as her face, no spots or marks. The new clothes have clean, even fabric in their own color, with no leftover pattern, print or wash from her old clothes. Sharp, in focus from head to feet."].join(" "), loras: [] };
   const prompt = [who, wear, "A still photo of the same woman in the same pose, the same place and the same lighting; skin tone matches her face and arms.", REAL, describeScene(b, true)].filter(Boolean).join(" ");
   return { prompt, loras };
 }
