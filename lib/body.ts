@@ -171,7 +171,7 @@ export function describeBody(b: Body, keep: { top: boolean; bottom: boolean } = 
   if (breastLine(b)) parts.push(breastLine(b));
   if (vis.chest && (g("breasts") || g("shape") || g("firm"))) parts.push(bareBreasts(b));
   if (nip) parts.push(`She has ${nip}.`);
-  if (g("tan") === "bikini") parts.push("Clear bikini tan lines: much paler skin where a bikini top and bottom covered her.");
+  if (g("tan") === "bikini" && (vis.chest || vis.intimate)) parts.push("Clear bikini tan lines: much paler skin where a bikini top and bottom covered her.");
   if (g("tan") === "none") parts.push("Even skin tone, no tan lines.");
   if (g("butt")) parts.push(`She has a ${g("butt")} butt.`);
 
