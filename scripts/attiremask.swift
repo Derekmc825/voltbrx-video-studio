@@ -43,12 +43,24 @@ default: g.fill(CGRect(x: 0, y: 0, width: W, height: max(0, chin)))
 g.setFillColor(gray: 0, alpha: 1)
 g.fillEllipse(in: CGRect(x: face.midX - face.width * 0.85, y: face.minY - face.height * 0.12, width: face.width * 1.7, height: face.height * 1.75))
 let band = CIImage(cgImage: g.makeImage()!).clampedToExtent().applyingGaussianBlur(sigma: Double(H) * 0.006).cropped(to: extent)
-let mask = person.applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: band])
+let tight = person.applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: band])
+// Wider version for the repaint itself: a new outfit can move her arms/hands (e.g. out of pockets) past her old outline,
+// and anything outside the mask gets the original background pasted back (arms cut off, 12-05). Grown here rather than
+// on the GPU so the head stays cut out (a GPU grow ate into her face, 12-05).
+let wide = person.applyingFilter("CIMorphologyMaximum", parameters: ["inputRadius": Double(H) * 0.036]).clampedToExtent()
+  .applyingGaussianBlur(sigma: Double(H) * 0.004).cropped(to: extent)
+  .applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: band])
+// Red = tight mask (old clothes, blurred before the repaint), green = wide mask (repainted). Blue unused.
+func channel(_ i: CIImage, r: CGFloat, g: CGFloat) -> CIImage {
+  i.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: r, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: g, y: 0, z: 0, w: 0),
+    "inputBVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1)])
+}
+let mask = channel(tight, r: 1, g: 0).applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: channel(wide, r: 0, g: 1)]).cropped(to: extent)
 
 let ctx = CIContext()
 guard let out = ctx.createCGImage(mask, from: extent) else { print("skipped: could not render"); exit(0) }
 try? NSBitmapImageRep(cgImage: out).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a[2]))
 var px = [UInt8](repeating: 0, count: 4)
-let avg = CIFilter(name: "CIAreaAverage", parameters: [kCIInputImageKey: mask, kCIInputExtentKey: CIVector(cgRect: extent)])!.outputImage!
+let avg = CIFilter(name: "CIAreaAverage", parameters: [kCIInputImageKey: tight, kCIInputExtentKey: CIVector(cgRect: extent)])!.outputImage!
 ctx.render(avg, toBitmap: &px, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
 print(String(format: "ok %d %d %.3f", Int(W), Int(H), Double(px[0]) / 255))

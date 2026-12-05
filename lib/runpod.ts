@@ -280,10 +280,9 @@ export function zImageAttireWorkflow(o: { prompt: string; seed: number; width: n
   wf["40"] = { class_type: "LoadImage", inputs: { image: "mask.png" } };
   wf["41"] = { class_type: "ImageScale", inputs: { image: ["40", 0], upscale_method: "bilinear", width: o.width, height: o.height, crop: "center" } };
   wf["42"] = { class_type: "ImageToMask", inputs: { image: ["41", 0], channel: "red" } };
-  // Let the redraw paint a band past her old outline: a new outfit can move her arms/hands (e.g. out of pockets), and
-  // anything drawn outside the mask got the original background pasted over it, cutting her arms off (12-05).
-  // The blur below stays inside the old outline, so the background in that band is kept as a guide.
-  wf["48"] = { class_type: "GrowMask", inputs: { mask: ["42", 0], expand: Math.round(Math.max(o.width, o.height) / 28), tapered_corners: true } };
+  // Green channel = a wider mask (head still cut out) so moved arms/hands aren't cut off; see scripts/attiremask.swift.
+  // The blur below stays inside the old outline (red), so the background in that band is kept as a guide.
+  wf["48"] = { class_type: "ImageToMask", inputs: { image: ["41", 0], channel: "green" } };
   // Blur the area being repainted first, so the old clothes' print/wash pattern doesn't carry into the new ones (12-05).
   wf["44"] = { class_type: "ImageBlur", inputs: { image: ["10", 0], blur_radius: 31, sigma: 10 } };
   wf["46"] = { class_type: "ImageBlur", inputs: { image: ["44", 0], blur_radius: 31, sigma: 10 } };
