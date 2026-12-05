@@ -5,6 +5,7 @@ import { MODELS, RUNPOD_MODEL, RUNPOD_MODELS, getModel, runpodEstimate, lengthOf
 import { PRESETS, buildPrompt } from "@/lib/presets";
 import { IMAGE_MODELS, RUNPOD_IMAGE_MODEL, getImageModel } from "@/lib/imageModels";
 import type { Preset, PublicLora } from "@/lib/loras";
+import { ATTIRE, type AttireState } from "@/lib/attire";
 import { BODY_FIELDS, bodyNegative, describeBody, describeScene, stripClothes, wornBottom, wornTop, type Body } from "@/lib/body";
 import { expandPlan, itemLabel, stepAction, type PlanItem, type Step } from "@/lib/plan";
 import { BOTTOMS, DEFAULT_OUTFIT, FINALES, PANTY_VIEWS, POSES, TOPS, holdAction, nextStage, stageAction, stages, stillWearing, type Outfit } from "@/lib/sequence";
@@ -271,6 +272,21 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
     else patch(id, { requestId: q.requestId, statusUrl: q.statusUrl, responseUrl: q.responseUrl, demo: q.demo, seed: q.seed });
+  }
+
+  // Attire change on a finished image (or, for "New outfit" only, on the uploaded start image).
+  async function changeAttire(state: AttireState, source?: string) {
+    let outfitText = "";
+    if (state === "outfit") { outfitText = window.prompt("What should she be wearing? (e.g. a white sundress)") || ""; if (!outfitText.trim()) return; }
+    let imageData: string | undefined;
+    if (!source) { if (!file) return; imageData = await new Promise<string>((res) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result)); fr.readAsDataURL(file); }); }
+    const id = Math.random().toString(36).slice(2);
+    const label = ATTIRE.find((a) => a.id === state)?.label || state;
+    setJobs((js) => [{ id, state: "queued", createdAt: Date.now(), presetName: `Attire · ${label}`, prompt: "", model: imgModel.id, resolution, aspect, seconds: 0, backend: "runpod", media: "image", count: 1, imageUrl: source || "", thumb: source || "" } as Job, ...js]);
+    const r = await fetch("/api/attire", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source, imageData, state, body, outfit: outfitText }) });
+    const q = await r.json();
+    if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
+    else patch(id, { requestId: q.requestId, demo: q.demo, seed: q.seed, prompt: q.prompt || "" });
   }
 
   // "Continue from last frame": the clip's final frame becomes the start image, so step-by-step actions chain smoothly.
@@ -1052,6 +1068,9 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                       <a key={i} className="link" href={u} {...(u.startsWith("data:") || u.startsWith("/api/file/") ? { download: `image-${j.id}-${i + 1}.png` } : { target: "_blank", rel: "noreferrer" })}>{j.images!.length > 1 ? `Image ${i + 1}` : "Open / download"}</a>
                     ))}
                     {j.images?.[0] && <button className="link" onClick={() => animate(j.images![0])}>Animate this</button>}
+                    {nsfw && j.state === "done" && j.images?.[0]?.startsWith("/api/file/") && (j.t2v || j.presetName.startsWith("Attire")) && ATTIRE.map((a) => (
+                      <button key={a.id} className="link" title="Repaints only her clothes; her face and the background stay as they are" onClick={() => changeAttire(a.id, j.images![0])}>{a.label}</button>
+                    ))}
                     {j.planIdx != null && j.run === seqRun && planSteps[j.planIdx] && (j.state === "done" || j.state === "failed") && <button className="link" onClick={() => redoStep(j)}>Redo this step</button>}
                     {j.videoUrl && j.kind !== "image" && j.state === "done" && <button className="link" onClick={() => continueFrom(j.videoUrl!, j.stage, j.hold, j.run, j.planIdx, j.lastFrame)}>{j.planIdx != null && j.run === seqRun && planSteps[j.planIdx + 1] ? `Continue: ${planSteps[j.planIdx + 1].label}` : j.stage != null ? (!j.hold && outfit.pauses ? "Continue: 3 s pause" : "Continue: next stage") : "Continue from last frame"}</button>}
                     <button className="link" onClick={() => navigator.clipboard.writeText(j.prompt)}>Copy prompt</button>

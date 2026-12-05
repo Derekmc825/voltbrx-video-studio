@@ -4,7 +4,9 @@ import { NEGATIVE_PROMPT, NSFW_NEGATIVE } from "@/lib/presets";
 import { demoMode, falFetch, QUEUE } from "@/lib/fal";
 import { runpodFetch, runpodReady, wanImageWorkflow } from "@/lib/runpod";
 import { resolveLoras, withTriggers } from "@/lib/loras";
-import { track } from "@/lib/store";
+import { OUT_DIR, track } from "@/lib/store";
+import fs from "node:fs/promises";
+import path from "node:path";
 
 export const runtime = "nodejs";
 
@@ -31,6 +33,8 @@ export async function POST(req: Request) {
       return Response.json({ error: "RunPod rejected the job", detail: r.body }, { status: 502 });
     }
     const id = (r.body as { id: string }).id;
+    // Made from a description alone (no input photo): mark it, so the attire tool knows this person is app-generated.
+    if (!image) await fs.mkdir(OUT_DIR, { recursive: true }).then(() => fs.writeFile(path.join(OUT_DIR, `${id}.origin`), "app\n"));
     track(id);
     return Response.json({ requestId: id, seed });
   }

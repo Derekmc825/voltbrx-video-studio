@@ -214,3 +214,35 @@ export function wanImageWorkflow(o: { prompt: string; negative: string; seed: nu
   applyLoras(wf, o.loras);
   return { workflow: wf, images: o.image ? [{ name: "input.png", image: o.image }] : undefined };
 }
+
+// Attire change (image to image): only the masked area (her clothed body) is repainted; everything outside the mask
+// (face, hair around it, background) is the original pixels, pasted back after decoding. Core ComfyUI nodes only.
+export function wanAttireWorkflow(o: { prompt: string; negative: string; seed: number; width: number; height: number; denoise: number; image: string; mask: string; loras?: LoraUse[] }) {
+  const ckpt = process.env.WAN_AIO_CKPT_T2V || process.env.WAN_AIO_CKPT || "wan2.2-aio.safetensors";
+  const wf: Wf = {
+    "1": { class_type: "CheckpointLoaderSimple", inputs: { ckpt_name: ckpt } },
+    "2": { class_type: "CLIPTextEncode", inputs: { text: o.prompt, clip: ["1", 1] } },
+    "3": { class_type: "CLIPTextEncode", inputs: { text: o.negative, clip: ["1", 1] } },
+    "4": { class_type: "LoadImage", inputs: { image: "input.png" } },
+    "10": { class_type: "ImageScale", inputs: { image: ["4", 0], upscale_method: "lanczos", width: o.width, height: o.height, crop: "center" } },
+    "40": { class_type: "LoadImage", inputs: { image: "mask.png" } },
+    "41": { class_type: "ImageScale", inputs: { image: ["40", 0], upscale_method: "bilinear", width: o.width, height: o.height, crop: "center" } },
+    "42": { class_type: "ImageToMask", inputs: { image: ["41", 0], channel: "red" } },
+    "11": { class_type: "VAEEncode", inputs: { pixels: ["10", 0], vae: ["1", 2] } },
+    "12": { class_type: "SetLatentNoiseMask", inputs: { samples: ["11", 0], mask: ["42", 0] } },
+    "6": {
+      class_type: "KSampler",
+      inputs: {
+        model: ["1", 0], positive: ["2", 0], negative: ["3", 0], latent_image: ["12", 0], seed: o.seed,
+        steps: 8, cfg: Number(process.env.COMFY_CFG || 1),
+        sampler_name: process.env.COMFY_SAMPLER || "euler_ancestral", scheduler: process.env.COMFY_SCHEDULER || "beta",
+        denoise: Math.min(1, Math.max(0.3, o.denoise)),
+      },
+    },
+    "7": { class_type: "VAEDecode", inputs: { samples: ["6", 0], vae: ["1", 2] } },
+    "43": { class_type: "ImageCompositeMasked", inputs: { destination: ["10", 0], source: ["7", 0], x: 0, y: 0, resize_source: false, mask: ["42", 0] } },
+    "8": { class_type: "SaveImage", inputs: { images: ["43", 0], filename_prefix: "lab-img" } },
+  };
+  applyLoras(wf, o.loras);
+  return { workflow: wf, images: [{ name: "input.png", image: o.image }, { name: "mask.png", image: o.mask }] };
+}
