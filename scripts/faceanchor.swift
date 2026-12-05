@@ -38,6 +38,7 @@ guard a.count == 4, let refCG = load(a[1]), let tgtCG = load(a[2]) else { print(
 func bail(_ why: String) -> Never { write(tgtCG, a[3]); print("skipped: \(why)"); exit(0) }
 guard let rf = detect(refCG) else { bail("no face found in the original image") }
 guard let tf = detect(tgtCG) else { bail("no face found in the last frame (turned away?)") }
+if abs(rf.yaw) > 0.6 { bail("head turned too far in the reference frame") }
 if abs(tf.yaw) > 0.6 { bail("head turned too far in the last frame (yaw \(tf.yaw))") }
 
 // Similarity transform (scale + rotation + shift) taking the original's eyes + mouth onto the last frame's.

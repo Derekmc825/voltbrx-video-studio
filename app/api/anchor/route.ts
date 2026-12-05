@@ -26,11 +26,16 @@ export async function POST(req: Request) {
   const { target, ref } = (await req.json()) as { target?: string; ref?: string };
   const t = /^\/api\/file\/([A-Za-z0-9-]{6,90})-last\.png$/.exec(target || "");
   const r = /^data:image\/(jpeg|png|webp);base64,(.+)$/s.exec(ref || "");
-  if (!t || !r) return Response.json({ error: "Bad request" }, { status: 400 });
+  const rf = /^\/api\/file\/([A-Za-z0-9-]{6,90})-last\.png$/.exec(ref || "");
+  if (!t || (!r && !rf)) return Response.json({ error: "Bad request" }, { status: 400 });
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "vbx-anchor-"));
   try {
-    const refFile = path.join(dir, `ref.${r[1] === "jpeg" ? "jpg" : r[1]}`);
-    await fs.writeFile(refFile, Buffer.from(r[2], "base64"));
+    let refFile: string;
+    if (rf) refFile = path.join(OUT_DIR, `${rf[1]}-last.png`);
+    else {
+      refFile = path.join(dir, `ref.${r![1] === "jpeg" ? "jpg" : r![1]}`);
+      await fs.writeFile(refFile, Buffer.from(r![2], "base64"));
+    }
     const out = path.join(OUT_DIR, `${t[1]}-anchored.png`);
     const { stdout } = await run(await tool(), [refFile, path.join(OUT_DIR, `${t[1]}-last.png`), out], { timeout: 60_000 });
     const note = stdout.trim().split("\n").pop() || "";

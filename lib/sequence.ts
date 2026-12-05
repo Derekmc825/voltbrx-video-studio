@@ -19,7 +19,7 @@ export const CAM = "One continuous shot with natural, unhurried movement. The ca
 export const REAL = "Real amateur look: unretouched skin on her face and body with visible pores, a few small blemishes, faint redness and uneven tone; no makeup-smooth finish.";
 // Every clip must END on a clear view of her face: the next clip starts from that last frame, and a frame with closed
 // eyes or a turned head gives the model nothing to keep her face from (tests 12-04: the face changed at each hand-off).
-export const END = "In the last second she is standing still, facing the camera, head up, eyes open and looking into the lens with a relaxed expression, her face fully visible and her hair down as at the start.";
+export const END = "In the last second she is standing still, squarely facing the camera with her head level (not tilted), eyes open and looking straight into the lens with a relaxed, neutral expression, her whole face clearly visible and her hair down as at the start.";
 export const END_BACK = "In the last second she is standing still with her back to the camera, her head turned to look back over her shoulder, eyes open, her face clearly visible.";
 // Used once her chest is bare: natural shape, not implants.
 export const NATURAL_BREASTS = "Her breasts are natural, soft and slightly uneven, with real weight and a gentle slope; they hang and move with gravity, not round and firm like implants.";

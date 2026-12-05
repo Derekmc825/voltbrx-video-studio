@@ -423,12 +423,18 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   // plan's original start image blended back on, so her face can't drift clip to clip. Falls back to the plain frame.
   const [anchorNote, setAnchorNote] = useState("");
   async function handoffFrame(last: string): Promise<Blob> {
-    if (outfit.keepFace !== false && runRef) {
+    // Face reference: the last frame of this run's FIRST clip. It is still her (clip 1 keeps the face well) and she is
+    // looking straight at the camera, the same angle as every later hand-off frame. The original image often has a
+    // tilted head, which distorts when pasted onto a straight-on face (test 12-04). Fallback: the original image.
+    const first = jobs.filter((x) => x.run === seqRun && x.planIdx === 0 && x.state === "done" && x.lastFrame).sort((a, b) => b.createdAt - a.createdAt)[0];
+    const faceRef = first?.lastFrame || runRef;
+    if (first?.lastFrame === last) { setAnchorNote("This frame is the face reference for the rest of the sequence."); return await (await fetch(last)).blob(); }
+    if (outfit.keepFace !== false && faceRef) {
       try {
-        const r = await fetch("/api/anchor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: last, ref: runRef }) });
+        const r = await fetch("/api/anchor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: last, ref: faceRef }) });
         const d = await r.json();
         if (r.ok && d.url) {
-          setAnchorNote(d.applied ? "Start frame: her original face was blended back on." : `Start frame: face not re-applied (${String(d.note).replace(/^skipped: /, "")}).`);
+          setAnchorNote(d.applied ? "Start frame: her face from the end of clip 1 was blended back on." : `Start frame: face not re-applied (${String(d.note).replace(/^skipped: /, "")}).`);
           return await (await fetch(d.url)).blob();
         }
       } catch {}
@@ -546,7 +552,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                   <label className="check body__f" style={{ alignSelf: "end" }}>
                     <input type="checkbox" checked={outfit.pauses} onChange={(e) => setOutfit({ ...outfit, pauses: e.target.checked })} /><span>3 s pause after each stage</span></label>
                   <label className="check body__f" style={{ alignSelf: "end" }}>
-                    <input type="checkbox" checked={outfit.keepFace !== false} onChange={(e) => setOutfit({ ...outfit, keepFace: e.target.checked })} /><span>Keep her face from the first image</span></label>
+                    <input type="checkbox" checked={outfit.keepFace !== false} onChange={(e) => setOutfit({ ...outfit, keepFace: e.target.checked })} /><span>Keep her face from the first clip</span></label>
                   <label className="check body__f" style={{ alignSelf: "end" }}>
                     <input type="checkbox" checked={outfit.sunglasses} onChange={(e) => setOutfit({ ...outfit, sunglasses: e.target.checked })} /><span>Wearing sunglasses</span></label>
                 </div>
