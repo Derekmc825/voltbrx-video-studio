@@ -270,7 +270,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     waist: "Medium shot of a woman, framed from her head to her waist.",
   };
   const frameText = dressedStill ? FRAME[body.framing || "full"] || FRAME.full : "";
-  const sceneText = nsfw ? describeScene(body, !!file) : "";
+  const sceneText = nsfw ? describeScene(body, !!file, isImage ? { still: true, ownIdea: !!extra.trim() } : {}) : "";
   // Order: your idea, body & look, action wording, then the scene (last, so it wins over anything in the action).
   // In the undress sequence / a plan, the stages say what she's wearing, so "wearing ..." is dropped from the idea.
   const ideaText = nsfw && (seqStage != null || stepWear != null) ? stripClothes(extra) : extra.trim();

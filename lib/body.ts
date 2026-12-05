@@ -73,6 +73,16 @@ const STYLE: Record<string, string> = {
   film: "Vintage film look: 35mm film grain, warm faded tones, soft contrast.",
 };
 
+// Stills: the same looks as one photo (no camera shake, no "video", no phone stand) (Derek 12-05).
+const STILL_STYLE: Record<string, string> = {
+  amateur: "Candid amateur photo, unposed and unpolished, no retouching.",
+  professional: STYLE.professional,
+  lowlight: "Low light photo: dim and moody, soft shadows, natural grain, realistic low-light camera noise.",
+  phone: "Raw smartphone photo: wide phone lens with everything in focus, flat natural colors, slight digital noise, plain available light, no color grading, no blurred background.",
+  film: STYLE.film,
+};
+const DEFAULT_STILL_LOOK = "Looks like a real, unedited photo from an ordinary camera: natural colors, no retouching, no beauty filter.";
+
 // With a start image: keep her face and identity identical to the first frame.
 export const FACE_LOCK = "Same person as the first frame throughout: identical face, hair length and hairstyle.";
 
@@ -120,11 +130,14 @@ export function bodyNegative(b: Body): string {
   return n.join(", ");
 }
 
-export function describeScene(b: Body, hasImage: boolean): string {
-  const loc = (b.location || "").trim();
-  const light = (b.light || "").trim();
+// opts.still: a photo, not a video. opts.ownIdea: the typed idea sets the place, so the saved location/light picks are
+// left out (they added "sunny beach, golden hour" to a garden idea, Derek 12-05).
+export function describeScene(b: Body, hasImage: boolean, opts: { still?: boolean; ownIdea?: boolean } = {}): string {
+  const loc = opts.ownIdea ? "" : (b.location || "").trim();
+  const light = opts.ownIdea ? "" : (b.light || "").trim();
   // No style picked: still ask for an unedited, real-camera look (the fast model drifts toward smooth and polished).
-  const style = STYLE[(b.style || "").trim()] || DEFAULT_LOOK;
+  const key = (b.style || "").trim();
+  const style = opts.still ? STILL_STYLE[key] || DEFAULT_STILL_LOOK : STYLE[key] || DEFAULT_LOOK;
   const setting = loc || light
     ? `Setting: ${[loc ? `she is ${loc}` : "", light ? `lit by ${light}` : ""].filter(Boolean).join(", ")}.`
     : hasImage ? "Keep the same location, background and lighting as the first frame." : "";
