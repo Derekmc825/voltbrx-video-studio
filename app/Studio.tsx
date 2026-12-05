@@ -7,7 +7,7 @@ import { IMAGE_MODELS, RUNPOD_IMAGE_MODEL, getImageModel } from "@/lib/imageMode
 import type { Preset, PublicLora } from "@/lib/loras";
 import { BODY_FIELDS, bodyNegative, describeBody, describeScene, stripClothes, wornBottom, wornTop, type Body } from "@/lib/body";
 import { expandPlan, itemLabel, stepAction, type PlanItem, type Step } from "@/lib/plan";
-import { BOTTOMS, DEFAULT_OUTFIT, FINALES, POSES, TOPS, holdAction, nextStage, stageAction, stages, stillWearing, type Outfit } from "@/lib/sequence";
+import { BOTTOMS, DEFAULT_OUTFIT, FINALES, PANTY_VIEWS, POSES, TOPS, holdAction, nextStage, stageAction, stages, stillWearing, type Outfit } from "@/lib/sequence";
 
 type JobState = "uploading" | "queued" | "running" | "done" | "failed";
 type Job = {
@@ -428,8 +428,8 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     // tilted head, which distorts when pasted onto a straight-on face (test 12-04). Fallback: the original image.
     const first = jobs.filter((x) => x.run === seqRun && x.planIdx === 0 && x.state === "done" && x.lastFrame).sort((a, b) => b.createdAt - a.createdAt)[0];
     const faceRef = first?.lastFrame || runRef;
-    if (outfit.keepFace === true && first?.lastFrame === last) { setAnchorNote("This frame is the face reference for the rest of the sequence."); return await (await fetch(last)).blob(); }
-    if (outfit.keepFace === true && faceRef) {
+    if (outfit.keepFace !== false && first?.lastFrame === last) { setAnchorNote("This frame is the face reference for the rest of the sequence."); return await (await fetch(last)).blob(); }
+    if (outfit.keepFace !== false && faceRef) {
       try {
         const r = await fetch("/api/anchor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: last, ref: faceRef }) });
         const d = await r.json();
@@ -512,6 +512,13 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const bodyGroup = (g: string) => (
                 <div key={g} className="body__group">
                   <small>{g}</small>
+                  {g === "Person" && (
+                    <label className="body__f" style={{ display: "block", marginBottom: 8 }}>
+                      <span>Her face, in your words (kept the same in every clip)</span>
+                      <input type="text" maxLength={220} value={body.faceText || ""} placeholder="e.g. oval face, light green eyes, thick straight brows, straight nose, full lips"
+                        onChange={(e) => setBody({ ...body, faceText: e.target.value })} />
+                    </label>
+                  )}
                   <div className="body__grid">
                     {BODY_FIELDS.filter((f) => f.group === g).map((f) => (
                       f.id === "bottomColor" && body.matching === "1" ? null : (
@@ -547,12 +554,14 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                     <select value={outfit.bottoms} disabled={outfit.top === "dress"} onChange={(e) => setOutfit({ ...outfit, bottoms: e.target.value })}>{BOTTOMS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
                   <label className="body__f"><span>Start</span>
                     <select value={outfit.pose} onChange={(e) => setOutfit({ ...outfit, pose: e.target.value })}>{POSES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+                  <label className="body__f"><span>Panties come off</span>
+                    <select value={outfit.pantiesView || "half"} onChange={(e) => setOutfit({ ...outfit, pantiesView: e.target.value })}>{PANTY_VIEWS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
                   <label className="body__f"><span>Finale</span>
                     <select value={outfit.finale} onChange={(e) => setOutfit({ ...outfit, finale: e.target.value })}>{FINALES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
                   <label className="check body__f" style={{ alignSelf: "end" }}>
                     <input type="checkbox" checked={outfit.pauses} onChange={(e) => setOutfit({ ...outfit, pauses: e.target.checked })} /><span>3 s pause after each stage</span></label>
                   <label className="check body__f" style={{ alignSelf: "end" }}>
-                    <input type="checkbox" checked={outfit.keepFace === true} onChange={(e) => setOutfit({ ...outfit, keepFace: e.target.checked })} /><span>Blend her face from the first clip onto each new start frame (optional)</span></label>
+                    <input type="checkbox" checked={outfit.keepFace !== false} onChange={(e) => setOutfit({ ...outfit, keepFace: e.target.checked })} /><span>Hold her face: re-apply her face from the end of clip 1 at the start of each new clip</span></label>
                   <label className="check body__f" style={{ alignSelf: "end" }}>
                     <input type="checkbox" checked={outfit.sunglasses} onChange={(e) => setOutfit({ ...outfit, sunglasses: e.target.checked })} /><span>Wearing sunglasses</span></label>
                 </div>

@@ -53,7 +53,7 @@ export const NEGATIVE_PROMPT =
 
 // RunPod (NSFW) jobs: also steer away from clothes melting/vanishing and unnatural motion.
 export const NSFW_NEGATIVE =
-  "bouncing breasts, jiggling breasts, zoom in, close-up, camera push in, jump cut, scene change, changing background, fake breasts, breast implants, round silicone breasts, perfectly spherical breasts, flawless skin, heavy makeup, " +
+  "torn fabric, ripped underwear, underwear changing shape, bouncing breasts, jiggling breasts, zoom in, close-up, camera push in, jump cut, scene change, changing background, fake breasts, breast implants, round silicone breasts, perfectly spherical breasts, flawless skin, heavy makeup, " +
   "smooth skin, plastic skin, waxy face, airbrushed, retouched, beauty filter, doll-like, porcelain skin, overly processed, CGI, 3D render, cartoon, anime, oversaturated, glossy, perfect symmetrical face, blurry, low quality, watermark, text, flicker, jitter, extra limbs, deformed hands" +
   ", clothes melting, clothing disappearing, clothes morphing into skin, fabric dissolving, objects teleporting, sudden jumps, unnatural movement, stiff robotic motion, extra fingers, fused fingers, extra arms, face changing, different person, identity drift, morphing face, distorted face, different eyes";
 

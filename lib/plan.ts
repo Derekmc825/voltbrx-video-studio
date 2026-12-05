@@ -3,11 +3,11 @@
 // body position changes between two steps (standing -> lying, lying -> hands and knees, ...).
 import type { Body } from "@/lib/body";
 import type { Preset } from "@/lib/loras";
-import { CAM, REAL, stageAction, holdAction, stages, stateAfter, stillWearing, type Outfit } from "@/lib/sequence";
+import { CAM, REAL, stageAction, holdAction, turnBackAction, stages, stateAfter, stillWearing, type Outfit } from "@/lib/sequence";
 
 export type PlanItem = { kind: "undress" } | { kind: "stage"; n: number } | { kind: "preset"; id: string };
 export type Step =
-  | { kind: "stage"; n: number; hold: boolean; label: string; wear: { top: boolean; bottom: boolean } }
+  | { kind: "stage"; n: number; hold: boolean; turn?: boolean; label: string; wear: { top: boolean; bottom: boolean } }
   | { kind: "preset"; id: string; label: string; wear?: { top: boolean; bottom: boolean } }
   | { kind: "transition"; from: string; to: string; state: string; label: string; wear?: { top: boolean; bottom: boolean } };
 
@@ -71,7 +71,10 @@ export function expandPlan(items: PlanItem[], presets: Preset[], o: Outfit, b: B
     bridge(n === 0 ? startPose() : o.pose === "seated" ? "sitting" : "standing");
     steps.push({ kind: "stage", n, hold: false, label: sl.label, wear: stillWearing(n) });
     // Panties come off over two clips (turn + start, then the rest from behind), whether or not pauses are on.
-    if (n === 4) steps.push({ kind: "stage", n, hold: true, label: "Panties off · part 2", wear: stillWearing(n) });
+    if (n === 4) {
+      steps.push({ kind: "stage", n, hold: true, label: "Panties off · part 2", wear: stillWearing(n) });
+      if (o.pantiesView === "back") steps.push({ kind: "stage", n, hold: true, turn: true, label: "Turn back to camera", wear: { top: false, bottom: false } });
+    }
     else if (o.pauses && n !== 5) steps.push({ kind: "stage", n, hold: true, label: `${sl.label.replace(/^\d · /, "")} · pause`, wear: stillWearing(n) });
     pose = o.pose === "seated" ? "sitting" : "standing";
     lastStage = Math.max(lastStage, n);
@@ -94,7 +97,7 @@ export function expandPlan(items: PlanItem[], presets: Preset[], o: Outfit, b: B
 
 // The action, LoRAs and length for one expanded step.
 export function stepAction(s: Step, presets: Preset[], o: Outfit, b: Body) {
-  if (s.kind === "stage") return s.hold ? holdAction(s.n, o, b) : stageAction(s.n, o, b);
+  if (s.kind === "stage") return s.turn ? turnBackAction(o, b) : s.hold ? holdAction(s.n, o, b) : stageAction(s.n, o, b);
   if (s.kind === "transition") return transitionAction(s.from, s.to, s.state);
   const p = presets.find((x) => x.id === s.id);
   return { action: p?.action || p?.prompt || "", loras: p?.loras || [], seconds: p?.seconds || 5 };

@@ -3,12 +3,17 @@
 // result ("... is gone and does not come back"), which stops Wan from putting clothes back on.
 import { bareBreasts, underwearDetail, wornBottom, wornTop, type Body } from "@/lib/body";
 
-export type Outfit = { top: string; bottoms: string; pose: string; sunglasses: boolean; finale: string; then: string; pauses: boolean; keepFace?: boolean };
-export const DEFAULT_OUTFIT: Outfit = { top: "t-shirt", bottoms: "jeans", pose: "standing", sunglasses: false, finale: "pose", then: "", pauses: true, keepFace: false };
+export type Outfit = { top: string; bottoms: string; pose: string; sunglasses: boolean; finale: string; then: string; pauses: boolean; keepFace?: boolean; pantiesView?: string };
+export const DEFAULT_OUTFIT: Outfit = { top: "t-shirt", bottoms: "jeans", pose: "standing", sunglasses: false, finale: "pose", then: "", pauses: true, keepFace: true, pantiesView: "half" };
 
 export const TOPS: [string, string][] = [["t-shirt", "T-shirt"], ["tank top", "Tank top"], ["crop top", "Crop top"], ["button-up shirt", "Button-up shirt"], ["sweatshirt", "Sweatshirt / hoodie"], ["zip-up jacket", "Zip jacket"], ["dress", "Dress (one piece)"]];
 export const BOTTOMS: [string, string][] = [["jeans", "Jeans / pants"], ["shorts", "Shorts"], ["leggings", "Leggings"], ["skirt", "Skirt"], ["sweatpants", "Sweatpants"]];
 export const POSES: [string, string][] = [["standing", "Standing"], ["sit-stand", "Sitting, then stands up"], ["seated", "Sitting, stays seated"]];
+// How she stands while the panties come off. A full turn hides her face, and the model re-draws it when she turns
+// back (runs 3-4, 12-04), so the default is a half turn with her face still toward the camera.
+export const PANTY_VIEWS: [string, string][] = [["half", "Half turn, face to camera (best for face)"], ["front", "Facing the camera"], ["back", "Full turn, seen from behind"]];
+export const END_SIDE = "Last second: she stands still, side-on to the camera, her face turned to the lens, eyes open, face fully visible.";
+const INTACT = "The panties stay one intact piece of the same fabric and shape the whole time: they slide down in one piece, never tearing, splitting or changing style.";
 export const FINALES: [string, string][] = [["pose", "Casual posing (natural modeling)"], ["turn", "Slow turn all the way around"], ["bendfront", "Bend forward toward camera"], ["bendover", "Turn around and bend over"]];
 
 export type Stage = { n: number; label: string; enabled: boolean; why?: string };
@@ -75,8 +80,11 @@ function holdRaw(n: number, o: Outfit, b: Body): { action: string; loras: { id: 
   if (n === 4) {
     const what = noArtP(wornBottom(b)) || "panties";
     const are = /(panties|shorts|briefs|bottoms)$/.test(what) ? ["them", "are", "do"] : ["it", "is", "does"];
+    const v = o.pantiesView || "half";
+    const where = v === "back" ? "Seen from behind, with her back to the camera" : v === "front" ? "Facing the camera" : "Standing side-on to the camera with her face turned to the lens";
+    const after = v === "half" ? " and turns to face the camera" : "";
     return {
-      action: `Seen from behind, with her back to the camera, she slides her ${what} the rest of the way down over her butt and down her thighs, bending forward slightly, and steps out of ${are[0]} one foot at a time, then stands up straight. By the middle of the video the ${what} ${are[1]} completely off. From then on she is fully naked; the ${what} ${are[1]} gone and ${are[2]} not come back. ${END_BACK} ${CAM} ${REAL}`,
+      action: `${where}, she hooks her thumbs into the waistband of her ${what} and slides ${are[0]} down over her hips and down her thighs in one smooth motion, bending forward slightly, steps out of ${are[0]} one foot at a time, then stands up straight${after}. By the middle of the video the ${what} ${are[1]} completely off. ${INTACT} From then on she is fully naked; the ${what} ${are[1]} gone and ${are[2]} not come back. ${v === "back" ? END_BACK : END} ${CAM} ${REAL}`,
       loras: L(["general", 0.5], ["anatomy", 0.5]),
       seconds: 5,
     };
@@ -169,11 +177,13 @@ function stageRaw(n: number, o: Outfit, b: Body): { action: string; loras: { id:
 
   if (n === 4) {
     const what = panties || "panties";
-    const [it, are] = plural(what) ? ["them", "are"] : ["it", "is"];
-    // Wiggle, then turn away: pulled down from behind. The pause that follows is the turn back to the camera.
+    // Part 1: wiggle and get into position. The panties stay fully on: a half-pulled garment in the hand-off frame
+    // was misread by the next clip and came out torn / a different style (run 4, 12-04).
+    const v = o.pantiesView || "half";
+    const move = v === "back" ? "then slowly turns around so her back is to the camera" : v === "front" ? "runs her hands slowly down her sides to her hips and stays facing the camera" : "then turns a quarter turn so she stands side-on to the camera, her face still turned to the lens";
     return {
-      action: `She hooks her thumbs into the sides of her ${what}, gives her hips a small wiggle, then slowly turns around so her back is to the camera and begins to ease ${it} down over the top of her butt, seen from behind. The ${what} ${are} still partly on at the end of this video. ${END_BACK} ${CAM} ${REAL}`,
-      loras: L(["general", 0.5], ["anatomy", 0.5]), seconds: 5,
+      action: `She hooks her thumbs into the sides of her ${what}, gives her hips a small wiggle, ${move}. Her ${what} stay${plural(what) ? "" : "s"} fully on and unchanged for this whole video. ${underwearDetail(b, { top: false, bottom: true })} ${v === "back" ? END_BACK : v === "front" ? END : END_SIDE} ${CAM} ${REAL}`,
+      loras: L(["general", 0.4]), seconds: 4,
     };
   }
 
@@ -184,12 +194,20 @@ function stageRaw(n: number, o: Outfit, b: Body): { action: string; loras: { id:
     bendover: "Fully naked, she turns around and slowly bends over, seen from behind, then looks back at the camera over her shoulder.",
   };
   return {
-    action: `${panties ? "She starts with her back to the camera; if her panties are still on her legs she pushes them the rest of the way down and steps out of them. She slowly turns around to face the camera. Then: " : ""}${fin[o.finale] || fin.pose} She stays naked for the whole video. ${END} ${CAM} ${REAL}`,
+    action: `${fin[o.finale] || fin.pose} She stays naked for the whole video. ${END} ${CAM} ${REAL}`,
     loras: o.finale === "bendover" ? L(["general", 0.6], ["anatomy", 0.5]) : L(["general", 0.5]),
     seconds: 5,
   };
 }
 
+// Short clip after the panties come off: she turns back to face the camera. Its last frame is front-on, so the face
+// hold can be applied before the finale (run 4, 12-04: the finale started from her back and her face was re-invented).
+export function turnBackAction(o: Outfit, b: Body): Act {
+  return withLook({
+    action: `Fully naked, she starts with her back to the camera; if her panties are still on her legs she pushes them the rest of the way down and steps out of them. Then she slowly turns around to face the camera and stands relaxed. She stays naked; nothing is put back on. ${END} ${CAM} ${REAL}`,
+    loras: L(["general", 0.5]), seconds: 3,
+  }, b);
+}
 type Act = { action: string; loras: { id: string; strength: number }[]; seconds: number };
 // Amateur / smartphone looks: the amateur LoRA rides along on every clip of the sequence.
 const withLook = (a: Act, b: Body): Act =>

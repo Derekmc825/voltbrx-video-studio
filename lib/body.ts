@@ -114,6 +114,8 @@ export function bodyNegative(b: Body): string {
   if (b.bra === "bralette") n.push("padded bra, push-up bra, underwire, molded cups");
   if (/cheeky|boyshorts|briefs/.test(b.bottom || "")) n.push("thong, g-string, string sides, string bikini, thin side straps, high-cut bikini bottoms");
   if (b.pubic === "stubble" || b.pubic === "shaved") n.push("pubic bush, thick pubic hair");
+  if (b.hairLen === "long") n.push("short hair, bob haircut, shoulder-length hair");
+  if (b.hairColor === "blonde") n.push("dark hair, brown hair, dark roots");
   return n.join(", ");
 }
 
@@ -160,7 +162,11 @@ export function describeBody(b: Body, keep: { top: boolean; bottom: boolean } = 
   // Fixed features, repeated in every clip so they don't drift (test 12-04: long hair became a bob by clip 3).
   const hair = [g("hairLen"), g("hairStyle"), g("hairColor")].filter(Boolean).join(" ");
   const marks = g("faceMarks");
-  if (hair || marks) parts.push(`She has ${[hair ? `${hair} hair` : "", marks].filter(Boolean).join(" and ")}.`);
+  const reach = g("hairLen") === "long" ? " that falls well past her shoulders to her chest" : g("hairLen") === "shoulder-length" ? " that reaches her shoulders" : "";
+  if (hair || marks) parts.push(`She has ${[hair ? `${hair} hair${reach}` : "", marks].filter(Boolean).join(" and ")}.`);
+  // Your own words for her face (eyes, brows, nose, lips, jaw), repeated in every clip so a re-drawn face stays hers.
+  const face = (b.faceText || "").replace(/[\r\n]+/g, " ").trim().slice(0, 220);
+  if (face) parts.push(`Her face: ${face.replace(/\.$/, "")}.`);
   const nip = !vis.chest ? "" : [g("areola") ? `${g("areola")} areolas` : "", g("nipple") ? `${g("nipple")} nipples` : ""].filter(Boolean).join(" and ");
   if (breastLine(b)) parts.push(breastLine(b));
   if (vis.chest && (g("breasts") || g("shape") || g("firm"))) parts.push(bareBreasts(b));
