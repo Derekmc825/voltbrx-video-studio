@@ -57,14 +57,27 @@ export const RUNPOD_IMAGE_MODEL: ImageModel = {
   price: () => 0,
 };
 
+export const RUNPOD_ZIMAGE_MODEL: ImageModel = {
+  id: "runpod-zimage",
+  name: "Your RunPod · Z-Image Turbo (photo)",
+  note: "Photo model: real skin and hair, about 1080p. No outside filter. LoRAs don't apply. Cost = GPU seconds.",
+  t2i: "runpod",
+  i2i: "runpod",
+  editStyle: "strength",
+  maxImages: 4,
+  price: () => 0,
+};
+export const RUNPOD_IMAGE_MODELS = [RUNPOD_ZIMAGE_MODEL, RUNPOD_IMAGE_MODEL];
+
 export function getImageModel(id: string): ImageModel | undefined {
-  return IMAGE_MODELS.find((m) => m.id === id) ?? (id === RUNPOD_IMAGE_MODEL.id ? RUNPOD_IMAGE_MODEL : undefined);
+  return IMAGE_MODELS.find((m) => m.id === id) ?? RUNPOD_IMAGE_MODELS.find((m) => m.id === id);
 }
 
 // Pixel sizes per format (multiples of 16).
 export function imageSize(model: string, aspect: Aspect): { width: number; height: number } {
   const a = aspect === "auto" ? "1:1" : aspect;
   if (model === "seedream4") return ({ "9:16": { width: 1152, height: 2048 }, "1:1": { width: 1536, height: 1536 }, "16:9": { width: 2048, height: 1152 } } as const)[a];
+  if (model === "runpod-zimage") return ({ "9:16": { width: 1088, height: 1920 }, "1:1": { width: 1440, height: 1440 }, "16:9": { width: 1920, height: 1088 } } as const)[a];
   if (model === "runpod-wan-image") return ({ "9:16": { width: 720, height: 1280 }, "1:1": { width: 1024, height: 1024 }, "16:9": { width: 1280, height: 720 } } as const)[a];
   return ({ "9:16": { width: 768, height: 1360 }, "1:1": { width: 1024, height: 1024 }, "16:9": { width: 1360, height: 768 } } as const)[a];
 }

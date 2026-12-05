@@ -10,7 +10,7 @@ import { ATTIRE, attirePrompt, type AttireState } from "@/lib/attire";
 import { bodyNegative, type Body } from "@/lib/body";
 import { resolveLoras, withTriggers } from "@/lib/loras";
 import { NSFW_NEGATIVE } from "@/lib/presets";
-import { runpodFetch, runpodReady, wanAttireWorkflow } from "@/lib/runpod";
+import { runpodFetch, runpodReady, wanAttireWorkflow, zImageAttireWorkflow } from "@/lib/runpod";
 import { OUT_DIR, track } from "@/lib/store";
 
 export const runtime = "nodejs";
@@ -29,7 +29,7 @@ async function tool(): Promise<string> {
 
 export async function POST(req: Request) {
   if (process.platform !== "darwin") return Response.json({ error: "Runs on your Mac only" }, { status: 501 });
-  const b = (await req.json()) as { source?: string; imageData?: string; state?: string; body?: Body; outfit?: string; seed?: number };
+  const b = (await req.json()) as { source?: string; imageData?: string; state?: string; body?: Body; outfit?: string; seed?: number; engine?: string };
   const st = ATTIRE.find((x) => x.id === b.state);
   if (!st) return Response.json({ error: "Unknown attire state" }, { status: 400 });
   const src = /^\/api\/file\/([A-Za-z0-9-]{6,80})-(\d{1,2})\.png$/.exec(b.source || "");
@@ -57,7 +57,11 @@ export async function POST(req: Request) {
     const seed = typeof b.seed === "number" ? b.seed : Math.floor(Math.random() * 2 ** 31);
     const data = async (f: string) => `data:image/png;base64,${(await fs.readFile(f)).toString("base64")}`;
     const image = src ? await data(inFile) : b.imageData!;
-    const input = wanAttireWorkflow({ prompt: withTriggers(prompt.slice(0, 2600), loras), negative: `${NSFW_NEGATIVE}, ${bodyNegative(body)}`, seed, width, height, denoise: st.id === "outfit" ? 0.85 : 0.92, image, mask: await data(maskFile), loras });
+    // Repaint strength: default per state; the request may set 0.5-1 (used for tuning).
+    const dIn = Number((b as { denoise?: unknown }).denoise);
+    const denoise = Number.isFinite(dIn) && dIn >= 0.5 && dIn <= 1 ? dIn : st.id === "outfit" ? 0.85 : 0.92;
+    const input = b.engine === "wan" ? wanAttireWorkflow({ prompt: withTriggers(prompt.slice(0, 2600), loras), negative: `${NSFW_NEGATIVE}, ${bodyNegative(body)}`, seed, width, height, denoise, image, mask: await data(maskFile), loras })
+      : zImageAttireWorkflow({ prompt: prompt.slice(0, 2600), seed, width, height, denoise, image, mask: await data(maskFile) });
     if (!runpodReady()) return Response.json({ demo: true, requestId: `demo-${Date.now()}`, seed, prompt });
     const r = await runpodFetch("/run", { method: "POST", body: JSON.stringify({ input }) });
     if (!r.ok) {

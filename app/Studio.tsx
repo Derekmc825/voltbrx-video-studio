@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MODELS, RUNPOD_MODEL, RUNPOD_MODELS, getModel, runpodEstimate, lengthOf, type Aspect, type Resolution } from "@/lib/models";
 import { PRESETS, buildPrompt } from "@/lib/presets";
-import { IMAGE_MODELS, RUNPOD_IMAGE_MODEL, getImageModel } from "@/lib/imageModels";
+import { IMAGE_MODELS, RUNPOD_IMAGE_MODEL, getImageModel, RUNPOD_IMAGE_MODELS } from "@/lib/imageModels";
 import type { Preset, PublicLora } from "@/lib/loras";
 import { ATTIRE, type AttireState } from "@/lib/attire";
 import { BODY_FIELDS, bodyNegative, describeBody, describeScene, stripClothes, wornBottom, wornTop, type Body } from "@/lib/body";
@@ -136,6 +136,10 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const [nsfw, setNsfw] = useState(false);
   const [media, setMediaState] = useState<"video" | "image">("video");
   const [imgModelId, setImgModelId] = useState(IMAGE_MODELS[1].id);
+  // NSFW stills: Z-Image Turbo (photo model, default) or Wan 2.2 single frame. Remembered on this browser.
+  const [nsfwImgId, setNsfwImgId] = useState("runpod-zimage");
+  useEffect(() => { const v = localStorage.getItem("vbx-nsfw-img"); if (v) setNsfwImgId(v); }, []);
+  const pickNsfwImg = (v: string) => { setNsfwImgId(v); try { localStorage.setItem("vbx-nsfw-img", v); } catch {} };
   const [imgCount, setImgCount] = useState(1);
   const [strength, setStrength] = useState(0.6);
   const setMedia = (m: "video" | "image") => { setMediaState(m); localStorage.setItem(MEDIA, m); };
@@ -166,7 +170,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   }, []);
   const saveLoras = (next: Record<string, number>) => { setLoraOn(next); localStorage.setItem(LORAS, JSON.stringify(next)); };
   useEffect(() => { setNsfw(localStorage.getItem(MODE) === "1"); setMediaState(localStorage.getItem(MEDIA) === "image" ? "image" : "video"); }, []);
-  const imgModel = nsfw ? RUNPOD_IMAGE_MODEL : getImageModel(imgModelId) ?? IMAGE_MODELS[0];
+  const imgModel = nsfw ? RUNPOD_IMAGE_MODELS.find((m) => m.id === nsfwImgId) ?? RUNPOD_IMAGE_MODELS[0] : getImageModel(imgModelId) ?? IMAGE_MODELS[0];
   const isImage = media === "image";
   // LoRAs offered for this mode, and the ones switched on (max 3).
   const lorasHere = loras.filter((l) => !l.for || l.for === "both" || l.for === media);
@@ -300,7 +304,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     const id = Math.random().toString(36).slice(2);
     const label = ATTIRE.find((a) => a.id === state)?.label || state;
     setJobs((js) => [{ id, state: "queued", createdAt: Date.now(), presetName: `Attire · ${label}`, prompt: "", model: imgModel.id, resolution, aspect, seconds: 0, backend: "runpod", media: "image", count: 1, imageUrl: source || "", thumb: source || "" } as Job, ...js]);
-    const r = await fetch("/api/attire", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source, imageData, state, body, outfit: outfitText }) });
+    const r = await fetch("/api/attire", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source, imageData, state, body, outfit: outfitText, engine: imgModel.id === "runpod-wan-image" ? "wan" : "zimage" }) });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
     else patch(id, { requestId: q.requestId, demo: q.demo, seed: q.seed, prompt: q.prompt || "" });
@@ -918,7 +922,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
               <label className="field">
                 <span>Model</span>
                 {nsfw ? (
-                  <select value={RUNPOD_IMAGE_MODEL.id} disabled><option value={RUNPOD_IMAGE_MODEL.id}>{RUNPOD_IMAGE_MODEL.name}</option></select>
+                  <select value={imgModel.id} onChange={(e) => pickNsfwImg(e.target.value)}>{RUNPOD_IMAGE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>
                 ) : (
                   <select value={imgModelId} onChange={(e) => setImgModelId(e.target.value)}>
                     {IMAGE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}

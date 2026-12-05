@@ -246,3 +246,43 @@ export function wanAttireWorkflow(o: { prompt: string; negative: string; seed: n
   applyLoras(wf, o.loras);
   return { workflow: wf, images: [{ name: "input.png", image: o.image }, { name: "mask.png", image: o.mask }] };
 }
+
+// Z-Image Turbo (photo model) for stills: files on the network volume in models/unet, models/clip, models/vae.
+// CFG 1, so the negative prompt has no effect here; wording in the positive prompt does the work.
+function zBase(o: { prompt: string; seed: number; denoise: number }, latent: [string, number]): Wf {
+  return {
+    "51": { class_type: "UNETLoader", inputs: { unet_name: process.env.ZIMAGE_UNET || "z_image_turbo_bf16.safetensors", weight_dtype: "default" } },
+    "52": { class_type: "CLIPLoader", inputs: { clip_name: process.env.ZIMAGE_TE || "qwen_3_4b.safetensors", type: "lumina2" } },
+    "53": { class_type: "VAELoader", inputs: { vae_name: process.env.ZIMAGE_VAE || "z_image_ae.safetensors" } },
+    "54": { class_type: "ModelSamplingAuraFlow", inputs: { model: ["51", 0], shift: 3 } },
+    "2": { class_type: "CLIPTextEncode", inputs: { text: o.prompt, clip: ["52", 0] } },
+    "3": { class_type: "ConditioningZeroOut", inputs: { conditioning: ["2", 0] } },
+    "6": { class_type: "KSampler", inputs: { model: ["54", 0], positive: ["2", 0], negative: ["3", 0], latent_image: latent, seed: o.seed, steps: 9, cfg: 1, sampler_name: "res_multistep", scheduler: "simple", denoise: o.denoise } },
+    "7": { class_type: "VAEDecode", inputs: { samples: ["6", 0], vae: ["53", 0] } },
+  };
+}
+export function zImageWorkflow(o: { prompt: string; seed: number; width: number; height: number; count: number; strength: number; image?: string }) {
+  const n = Math.min(4, Math.max(1, o.count));
+  const wf = zBase({ prompt: o.prompt, seed: o.seed, denoise: o.image ? Math.min(1, Math.max(0.05, o.strength)) : 1 }, ["12", 0]);
+  if (o.image) {
+    wf["4"] = { class_type: "LoadImage", inputs: { image: "input.png" } };
+    wf["10"] = { class_type: "ImageScale", inputs: { image: ["4", 0], upscale_method: "lanczos", width: o.width, height: o.height, crop: "center" } };
+    wf["11"] = { class_type: "VAEEncode", inputs: { pixels: ["10", 0], vae: ["53", 0] } };
+    wf["12"] = { class_type: "RepeatLatentBatch", inputs: { samples: ["11", 0], amount: n } };
+  } else wf["12"] = { class_type: "EmptySD3LatentImage", inputs: { width: o.width, height: o.height, batch_size: n } };
+  wf["8"] = { class_type: "SaveImage", inputs: { images: ["7", 0], filename_prefix: "lab-img" } };
+  return { workflow: wf, images: o.image ? [{ name: "input.png", image: o.image }] : undefined };
+}
+export function zImageAttireWorkflow(o: { prompt: string; seed: number; width: number; height: number; denoise: number; image: string; mask: string }) {
+  const wf = zBase({ prompt: o.prompt, seed: o.seed, denoise: Math.min(1, Math.max(0.3, o.denoise)) }, ["12", 0]);
+  wf["4"] = { class_type: "LoadImage", inputs: { image: "input.png" } };
+  wf["10"] = { class_type: "ImageScale", inputs: { image: ["4", 0], upscale_method: "lanczos", width: o.width, height: o.height, crop: "center" } };
+  wf["40"] = { class_type: "LoadImage", inputs: { image: "mask.png" } };
+  wf["41"] = { class_type: "ImageScale", inputs: { image: ["40", 0], upscale_method: "bilinear", width: o.width, height: o.height, crop: "center" } };
+  wf["42"] = { class_type: "ImageToMask", inputs: { image: ["41", 0], channel: "red" } };
+  wf["11"] = { class_type: "VAEEncode", inputs: { pixels: ["10", 0], vae: ["53", 0] } };
+  wf["12"] = { class_type: "SetLatentNoiseMask", inputs: { samples: ["11", 0], mask: ["42", 0] } };
+  wf["43"] = { class_type: "ImageCompositeMasked", inputs: { destination: ["10", 0], source: ["7", 0], x: 0, y: 0, resize_source: false, mask: ["42", 0] } };
+  wf["8"] = { class_type: "SaveImage", inputs: { images: ["43", 0], filename_prefix: "lab-img" } };
+  return { workflow: wf, images: [{ name: "input.png", image: o.image }, { name: "mask.png", image: o.mask }] };
+}
