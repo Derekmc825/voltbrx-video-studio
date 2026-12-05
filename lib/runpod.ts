@@ -280,13 +280,17 @@ export function zImageAttireWorkflow(o: { prompt: string; seed: number; width: n
   wf["40"] = { class_type: "LoadImage", inputs: { image: "mask.png" } };
   wf["41"] = { class_type: "ImageScale", inputs: { image: ["40", 0], upscale_method: "bilinear", width: o.width, height: o.height, crop: "center" } };
   wf["42"] = { class_type: "ImageToMask", inputs: { image: ["41", 0], channel: "red" } };
+  // Let the redraw paint a band past her old outline: a new outfit can move her arms/hands (e.g. out of pockets), and
+  // anything drawn outside the mask got the original background pasted over it, cutting her arms off (12-05).
+  // The blur below stays inside the old outline, so the background in that band is kept as a guide.
+  wf["48"] = { class_type: "GrowMask", inputs: { mask: ["42", 0], expand: Math.round(Math.max(o.width, o.height) / 28), tapered_corners: true } };
   // Blur the area being repainted first, so the old clothes' print/wash pattern doesn't carry into the new ones (12-05).
   wf["44"] = { class_type: "ImageBlur", inputs: { image: ["10", 0], blur_radius: 31, sigma: 10 } };
   wf["46"] = { class_type: "ImageBlur", inputs: { image: ["44", 0], blur_radius: 31, sigma: 10 } };
   wf["45"] = { class_type: "ImageCompositeMasked", inputs: { destination: ["10", 0], source: ["46", 0], x: 0, y: 0, resize_source: false, mask: ["42", 0] } };
   wf["11"] = { class_type: "VAEEncode", inputs: { pixels: ["45", 0], vae: ["53", 0] } };
-  wf["12"] = { class_type: "SetLatentNoiseMask", inputs: { samples: ["11", 0], mask: ["42", 0] } };
-  wf["43"] = { class_type: "ImageCompositeMasked", inputs: { destination: ["10", 0], source: ["7", 0], x: 0, y: 0, resize_source: false, mask: ["42", 0] } };
+  wf["12"] = { class_type: "SetLatentNoiseMask", inputs: { samples: ["11", 0], mask: ["48", 0] } };
+  wf["43"] = { class_type: "ImageCompositeMasked", inputs: { destination: ["10", 0], source: ["7", 0], x: 0, y: 0, resize_source: false, mask: ["48", 0] } };
   wf["8"] = { class_type: "SaveImage", inputs: { images: ["43", 0], filename_prefix: "lab-img" } };
   return { workflow: wf, images: [{ name: "input.png", image: o.image }, { name: "mask.png", image: o.mask }] };
 }
