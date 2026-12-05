@@ -11,8 +11,8 @@ export const BOTTOMS: [string, string][] = [["jeans", "Jeans / pants"], ["shorts
 export const POSES: [string, string][] = [["standing", "Standing"], ["sit-stand", "Sitting, then stands up"], ["seated", "Sitting, stays seated"]];
 // How she stands while the panties come off. A full turn hides her face, and the model re-draws it when she turns
 // back (runs 3-4, 12-04), so the default is a half turn with her face still toward the camera.
-export const PANTY_VIEWS: [string, string][] = [["half", "Half turn, face to camera (best for face)"], ["front", "Facing the camera"], ["back", "Full turn, seen from behind"]];
-export const END_SIDE = "Last second: she stands still, side-on to the camera, her face turned to the lens, eyes open, face fully visible.";
+export const PANTY_VIEWS: [string, string][] = [["half", "Half twist, head stays facing camera (best for face)"], ["front", "Facing the camera"], ["back", "Full turn, seen from behind"]];
+export const END_SIDE = "Last second: she stands still, her body twisted halfway away from the camera, her head facing the lens, eyes open, her whole face fully visible.";
 const INTACT = "The panties stay one intact piece of the same fabric and shape the whole time: they slide down in one piece, never tearing, splitting or changing style.";
 export const FINALES: [string, string][] = [["pose", "Casual posing (natural modeling)"], ["turn", "Slow turn all the way around"], ["bendfront", "Bend forward toward camera"], ["bendover", "Turn around and bend over"]];
 
@@ -81,7 +81,7 @@ function holdRaw(n: number, o: Outfit, b: Body): { action: string; loras: { id: 
     const what = noArtP(wornBottom(b)) || "panties";
     const are = /(panties|shorts|briefs|bottoms)$/.test(what) ? ["them", "are", "do"] : ["it", "is", "does"];
     const v = o.pantiesView || "half";
-    const where = v === "back" ? "Seen from behind, with her back to the camera" : v === "front" ? "Facing the camera" : "Standing side-on to the camera with her face turned to the lens";
+    const where = v === "back" ? "Seen from behind, with her back to the camera" : v === "front" ? "Facing the camera" : "Her hips and torso are twisted halfway away from the camera while her head stays facing it, her neck turned so her eyes stay on the lens the whole time";
     const after = v === "half" ? " and turns to face the camera" : "";
     return {
       action: `${where}, she hooks her thumbs into the waistband of her ${what} and slides ${are[0]} down over her hips and down her thighs in one smooth motion, bending forward slightly, steps out of ${are[0]} one foot at a time, then stands up straight${after}. By the middle of the video the ${what} ${are[1]} completely off. ${INTACT} From then on she is fully naked; the ${what} ${are[1]} gone and ${are[2]} not come back. ${v === "back" ? END_BACK : END} ${CAM} ${REAL}`,
@@ -180,7 +180,7 @@ function stageRaw(n: number, o: Outfit, b: Body): { action: string; loras: { id:
     // Part 1: wiggle and get into position. The panties stay fully on: a half-pulled garment in the hand-off frame
     // was misread by the next clip and came out torn / a different style (run 4, 12-04).
     const v = o.pantiesView || "half";
-    const move = v === "back" ? "then slowly turns around so her back is to the camera" : v === "front" ? "runs her hands slowly down her sides to her hips and stays facing the camera" : "then turns a quarter turn so she stands side-on to the camera, her face still turned to the lens";
+    const move = v === "back" ? "then slowly turns around so her back is to the camera" : v === "front" ? "runs her hands slowly down her sides to her hips and stays facing the camera" : "then slowly twists her hips and torso halfway away from the camera, turning at the waist, while her head stays facing the camera the whole time: she turns her neck to keep her eyes on the lens and her face never turns away";
     return {
       action: `She hooks her thumbs into the sides of her ${what}, gives her hips a small wiggle, ${move}. Her ${what} stay${plural(what) ? "" : "s"} fully on and unchanged for this whole video. ${underwearDetail(b, { top: false, bottom: true })} ${v === "back" ? END_BACK : v === "front" ? END : END_SIDE} ${CAM} ${REAL}`,
       loras: L(["general", 0.4]), seconds: 4,
