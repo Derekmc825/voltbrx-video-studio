@@ -10,7 +10,7 @@ import path from "node:path";
 
 export const runtime = "nodejs";
 
-type Body = { backend?: "fal" | "runpod"; model: string; prompt: string; aspect: Aspect; count?: number; strength?: number; imageUrl?: string; imageData?: string; seed?: number; loras?: unknown };
+type Body = { backend?: "fal" | "runpod"; model: string; prompt: string; aspect: Aspect; count?: number; strength?: number; imageUrl?: string; imageData?: string; seed?: number; loras?: unknown; negative?: string };
 
 // Starts an image job (text-to-image, or image-to-image when a photo is given). Polled via /api/status like videos.
 export async function POST(req: Request) {
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   if (b.backend === "runpod") {
     const image = b.imageData && /^data:image\/(jpeg|png|webp);base64,/.test(b.imageData) ? b.imageData : undefined;
     const loras = resolveLoras(b.loras, "image");
-    const input = wanImageWorkflow({ loras, prompt: withTriggers(b.prompt.slice(0, 2000), loras), negative: NSFW_NEGATIVE, seed, ...size, count, strength: Number(b.strength ?? 0.6), image });
+    const input = wanImageWorkflow({ loras, prompt: withTriggers(b.prompt.slice(0, 2000), loras), negative: [NSFW_NEGATIVE, typeof b.negative === "string" ? b.negative.replace(/[^a-zA-Z0-9 ,'-]/g, "").slice(0, 300) : ""].filter(Boolean).join(", "), seed, ...size, count, strength: Number(b.strength ?? 0.6), image });
     if (!runpodReady()) return Response.json({ demo: true, requestId: `demo-${Date.now()}`, seed });
     const r = await runpodFetch("/run", { method: "POST", body: JSON.stringify({ input }) });
     if (!r.ok) {

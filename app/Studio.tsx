@@ -245,14 +245,21 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   };
   // In a sequence / plan the underwear is never listed in the description: each stage's own wording names it when it
   // shows. (Test 12-04: "Underneath she wears a bra and thong" made the clothed clip lift her shirt to show them.)
-  const bodyText = nsfw ? describeBody(body, wearNow ? { top: false, bottom: false } : undefined, visNow) : "";
+  // A new still made from a description starts DRESSED (the attire buttons take it from there). Without this the
+  // body picks (nipples, pubic hair...) made the model draw her naked (Derek, 12-05).
+  const dressedStill = nsfw && isImage && !file;
+  const bodyText = nsfw ? describeBody(body, wearNow || dressedStill ? { top: false, bottom: false } : undefined, dressedStill ? { chest: false, intimate: false } : visNow) : "";
+  const dressText = !dressedStill ? "" : [
+    /\b(wearing|dressed|in a |in an |outfit|shirt|dress|jeans|top)\b/i.test(extra) ? "" : `She is fully dressed in her ${outfit.top || "t-shirt"}${outfit.top === "dress" ? "" : ` and ${outfit.bottoms || "jeans"}`}, normal everyday clothes covering her body.`,
+    "Full body photo from head to knees, she stands facing the camera.",
+  ].filter(Boolean).join(" ");
   const sceneText = nsfw ? describeScene(body, !!file) : "";
   // Order: your idea, body & look, action wording, then the scene (last, so it wins over anything in the action).
   // In the undress sequence / a plan, the stages say what she's wearing, so "wearing ..." is dropped from the idea.
   const ideaText = nsfw && (seqStage != null || stepWear != null) ? stripClothes(extra) : extra.trim();
   // The scene / look sentences only ride along with real content (an idea, body picks or an action).
   const hasCore = !!(ideaText || bodyText || action.trim());
-  const fullPrompt = nsfw ? (hasCore ? [ideaText, bodyText, action.trim(), sceneText].filter(Boolean).join(" ") : "") : extra.trim();
+  const fullPrompt = nsfw ? (hasCore ? [ideaText, bodyText, dressText, action.trim(), sceneText].filter(Boolean).join(" ") : "") : extra.trim();
   const count = isImage ? (fullPrompt ? 1 : 0) : picked.length || (fullPrompt ? 1 : 0);
   const cost = useMemo(() => (isImage ? imgModel.price(imgCount) : count * model.price(resolution, secs, withSound)), [isImage, imgModel, imgCount, count, model, resolution, secs, withSound]);
   const needsPhoto = !isImage && !file && !model.t2vId;
@@ -267,7 +274,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     const r = await fetch("/api/image", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ backend: base.backend, model: base.model, prompt: base.prompt, aspect: base.aspect, count: base.count, strength: base.strength, imageUrl: base.t2v ? "" : base.imageUrl, imageData, loras: base.loras }),
+      body: JSON.stringify({ backend: base.backend, model: base.model, prompt: base.prompt, aspect: base.aspect, count: base.count, strength: base.strength, imageUrl: base.t2v ? "" : base.imageUrl, imageData, loras: base.loras, negative: dressedStill ? "nude, naked, topless, bare breasts, nipples, exposed body, underwear only, lingerie" : undefined }),
     });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
