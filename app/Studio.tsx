@@ -791,14 +791,23 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                   <h2 style={{ margin: 0 }}>Edit this woman</h2>
                   <p className="note" style={{ margin: "4px 0 8px" }}>{attireUpload ? "Your uploaded photo: only her clothes are repainted; her face, hair and the background stay as they are. Undress options only work on a woman made here from a description." : "Her face, hair and the background stay exactly as they are; only her clothes and body are repainted."}</p>
                   <div className="chips">
-                    {ATTIRE.filter((a) => !attireUpload || a.id === "outfit").map((a) => (
-                      <button key={a.id} type="button" className={`preset${attireState === a.id ? " is-on" : ""}`} style={{ padding: "6px 12px" }} onClick={() => setAttireState(a.id)}>{a.label}</button>
-                    ))}
+                    {ATTIRE.map((a) => {
+                      // Uploads: undress options shown greyed out (the server refuses them for uploads anyway).
+                      const off = attireUpload && a.id !== "outfit";
+                      return <button key={a.id} type="button" disabled={off} title={off ? "Only for a woman made here from a description" : undefined} className={`preset${(attireUpload ? a.id === "outfit" : attireState === a.id) ? " is-on" : ""}`} style={{ padding: "6px 12px", ...(off ? { opacity: 0.35, cursor: "not-allowed" } : {}) }} onClick={() => setAttireState(a.id)}>{a.label}</button>;
+                    })}
                   </div>
                 </div>
                 <button type="button" className="link" onClick={() => { setAttireSrc(""); setAttireUpload(false); }}>Close</button>
               </div>
-              {!attireUpload && <div style={{ marginTop: 10 }}>
+              {attireUpload ? (
+                // Uploads: every body control shown greyed out and locked.
+                <fieldset disabled title="Only for a woman made here from a description" style={{ marginTop: 10, border: 0, padding: 0, opacity: 0.35, pointerEvents: "none" }}>
+                  {bodyGroup("Body")}
+                  {bodyGroup("Intimate")}
+                  {bodyGroup("Underwear")}
+                </fieldset>
+              ) : <div style={{ marginTop: 10 }}>
                 {bodyGroup("Body")}
                 {(attireState === "naked" || attireState === "bottom" || attireState === "underwear") && bodyGroup("Intimate")}
                 {attireState !== "naked" && attireState !== "outfit" && bodyGroup("Underwear")}
