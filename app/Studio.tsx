@@ -115,18 +115,17 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const [planIdx, setPlanIdx] = useState<number | null>(null); // step loaded now
   const [stepWear, setStepWear] = useState<{ top: boolean; bottom: boolean } | null>(null);
   const [runRef, setRunRef] = useState(""); // the plan's original start image (small), the colour reference for every clip
-  const [runRefFrom, setRunRefFrom] = useState(""); // the app URL that image came from ("" = your own upload)
   // The running plan survives a reload (steps, run id, colour reference).
   useEffect(() => {
     try {
       const r = JSON.parse(localStorage.getItem("vbx-run") || "null");
-      if (r?.run && Array.isArray(r.steps)) { setPlanSteps(r.steps); setSeqRun(r.run); setRunRef(r.ref || ""); setRunRefFrom(r.refFrom || ""); }
+      if (r?.run && Array.isArray(r.steps)) { setPlanSteps(r.steps); setSeqRun(r.run); setRunRef(r.ref || ""); }
     } catch {}
   }, []);
   useEffect(() => {
     if (!planSteps.length || !seqRun) return;
-    try { localStorage.setItem("vbx-run", JSON.stringify({ steps: planSteps, run: seqRun, ref: runRef, refFrom: runRefFrom })); } catch {}
-  }, [planSteps, seqRun, runRef, runRefFrom]);
+    try { localStorage.setItem("vbx-run", JSON.stringify({ steps: planSteps, run: seqRun, ref: runRef })); } catch {}
+  }, [planSteps, seqRun, runRef]);
   // Guided setup pop-up
   const [wiz, setWiz] = useState<number | null>(null);
   const [goal, setGoal] = useState<"clip" | "undress" | "plan">("undress");
@@ -148,7 +147,6 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const [strength, setStrength] = useState(0.6);
   const setMedia = (m: "video" | "image") => { setMediaState(m); localStorage.setItem(MEDIA, m); };
   const [file, setFile] = useState<File | null>(null);
-  const [fileFrom, setFileFrom] = useState(""); // the app URL the start image was loaded from ("" = your own upload)
   const [preview, setPreview] = useState<string>("");
   const [over, setOver] = useState(false);
   const [product, setProduct] = useState("black oversized VOLT BRX graphic t-shirt");
@@ -238,25 +236,13 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     return () => clearInterval(t);
   }, [jobs, patch]);
 
-  if (!f) return;
-
-  if (!/^image\//.test(f.type)) {
-    setError("Pick an image file");
-    return;
-  }
-
-  const nextPreview = URL.createObjectURL(f);
-
-  setError("");
-  setFile(f);
-  setFileFrom(from);
-  setPreview(nextPreview);
-
-  if (!from) {
-    setAttireState("naked");
-    setAttireSrc(nextPreview);
-  }
-};
+  const onFile = async (f: File | undefined | null) => {
+    if (!f) return;
+    if (!/^image\//.test(f.type)) { setError("Pick an image file"); return; }
+    setError("");
+    setFile(f);
+    setPreview(URL.createObjectURL(f));
+  };
 
   const secs = lengthOf(model, seconds); // the length this model will actually make
   const withSound = model.sound === "toggle" && sound;
@@ -344,8 +330,8 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   // "Continue from last frame": the clip's final frame becomes the start image, so step-by-step actions chain smoothly.
   async function continueFrom(url: string, stage?: number, hold?: boolean, run?: string, pIdx?: number, last?: string) {
     try {
-      let blob: Blob, from = "";
-      if (last) { const h = pIdx != null && run === seqRun ? await handoffFrame(last) : { blob: await (await fetch(last)).blob(), url: last }; blob = h.blob; from = h.url; } // lossless frame saved by the worker
+      let blob: Blob;
+      if (last) blob = pIdx != null && run === seqRun ? await handoffFrame(last) : await (await fetch(last)).blob(); // lossless frame saved by the worker
       else {
       const v = document.createElement("video");
       v.muted = true; v.playsInline = true; v.crossOrigin = "anonymous"; v.preload = "auto"; v.src = url;
@@ -357,7 +343,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
       c.getContext("2d")!.drawImage(v, 0, 0);
       blob = await new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("frame"))), "image/png"));
       }
-      onFile(new File([blob], "last-frame.png", { type: "image/png" }), from);
+      onFile(new File([blob], "last-frame.png", { type: "image/png" }));
       setMedia("video");
       // Undress sequence: load the next stage, or after the last one, the "Then…" choice.
       // Plan clip: load the plan's next step (same run, so Combine joins them all).
@@ -383,7 +369,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   async function animate(url: string) {
     try {
       const blob = await (await fetch(url)).blob();
-      onFile(new File([blob], "start.png", { type: blob.type || "image/png" }), url);
+      onFile(new File([blob], "start.png", { type: blob.type || "image/png" }));
       setMedia("video");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch {
@@ -397,7 +383,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     const r = await fetch("/api/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ backend: base.backend, imageData, imageUrl: base.imageUrl, prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, sound: base.sound, seed, loras: base.loras, negative: nsfw ? bodyNegative(body) : undefined, smooth: base.smooth, steps: base.steps, refData: base.planIdx != null && runRef ? runRef : undefined, refFrom: base.planIdx != null && runRef ? runRefFrom : undefined, startFrom: imageData ? fileFrom : undefined, accelHigh: base.accelHigh, accelLow: base.accelLow }),
+      body: JSON.stringify({ backend: base.backend, imageData, imageUrl: base.imageUrl, prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, sound: base.sound, seed, loras: base.loras, negative: nsfw ? bodyNegative(body) : undefined, smooth: base.smooth, steps: base.steps, refData: base.planIdx != null && runRef ? runRef : undefined, accelHigh: base.accelHigh, accelLow: base.accelLow }),
     });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
@@ -480,7 +466,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   function startPlan() {
     const steps = expandPlan(plan, presetList, outfit, body);
     if (!steps.length) return;
-    setRunRef(""); setRunRefFrom(fileFrom);
+    setRunRef("");
     if (file) resize(file, 1280, 0.92, "auto").then(toDataUrl).then(setRunRef).catch(() => {});
     setPlanSteps(steps);
     loadStep(0, steps, Math.random().toString(36).slice(2, 8));
@@ -490,25 +476,25 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   // Hand-off frame for the next clip: the previous clip's last frame (body, pose, background) with the face from the
   // plan's original start image blended back on, so her face can't drift clip to clip. Falls back to the plain frame.
   const [anchorNote, setAnchorNote] = useState("");
-  async function handoffFrame(last: string): Promise<{ blob: Blob; url: string }> {
+  async function handoffFrame(last: string): Promise<Blob> {
     // Face reference: the last frame of this run's FIRST clip. It is still her (clip 1 keeps the face well) and she is
     // looking straight at the camera, the same angle as every later hand-off frame. The original image often has a
     // tilted head, which distorts when pasted onto a straight-on face (test 12-04). Fallback: the original image.
     const first = jobs.filter((x) => x.run === seqRun && x.planIdx === 0 && x.state === "done" && x.lastFrame).sort((a, b) => b.createdAt - a.createdAt)[0];
     const faceRef = first?.lastFrame || runRef;
-    if (outfit.keepFace !== false && first?.lastFrame === last) { setAnchorNote("This frame is the face reference for the rest of the sequence."); return { blob: await (await fetch(last)).blob(), url: last }; }
+    if (outfit.keepFace !== false && first?.lastFrame === last) { setAnchorNote("This frame is the face reference for the rest of the sequence."); return await (await fetch(last)).blob(); }
     if (outfit.keepFace !== false && faceRef) {
       try {
         const r = await fetch("/api/anchor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: last, ref: faceRef }) });
         const d = await r.json();
         if (r.ok && d.url) {
           setAnchorNote(d.applied ? "Start frame: her face from the end of clip 1 was blended back on." : `Start frame: face not re-applied (${String(d.note).replace(/^skipped: /, "")}).`);
-          return { blob: await (await fetch(d.url)).blob(), url: d.url };
+          return await (await fetch(d.url)).blob();
         }
       } catch {}
     }
     setAnchorNote("");
-    return { blob: await (await fetch(last)).blob(), url: last };
+    return await (await fetch(last)).blob();
   }
   // Redo one step of the running plan: start again from the previous step's last frame (newest finished version).
   async function redoStep(j: Job) {
@@ -516,8 +502,8 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     if (j.planIdx > 0) {
       const prev = jobs.filter((x) => x.run === j.run && x.planIdx === j.planIdx! - 1 && x.state === "done" && x.lastFrame).sort((a, b) => b.createdAt - a.createdAt)[0];
       if (!prev?.lastFrame) { setError("Can't redo: the previous step's last frame isn't saved."); return; }
-      const h = await handoffFrame(prev.lastFrame);
-      onFile(new File([h.blob], "last-frame.png", { type: "image/png" }), h.url);
+      const blob = await handoffFrame(prev.lastFrame);
+      onFile(new File([blob], "last-frame.png", { type: "image/png" }));
     } else if (!file) { setError("To redo the first step, load the original start image again first."); return; }
     loadStep(j.planIdx, planSteps, j.run);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1153,9 +1139,6 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                     {j.images?.[0] && <button className="link" onClick={() => animate(j.images![0])}>Animate this</button>}
                     {nsfw && j.state === "done" && j.images?.[0]?.startsWith("/api/file/") && (j.t2v || j.presetName.startsWith("Attire")) && (
                       <button className="link" title="Use this image as the reference: pick clothes / naked and every body setting" onClick={() => { setAttireSrc(j.images![0]); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Edit this woman</button>
-                    )}
-                    {nsfw && j.state === "done" && j.lastFrame?.startsWith("/api/file/") && (
-                      <button className="link" title="Use this clip's last frame as the reference: pick clothes / naked and every body setting" onClick={() => { setAttireSrc(j.lastFrame!); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Edit last frame</button>
                     )}
                     {j.planIdx != null && j.run === seqRun && planSteps[j.planIdx] && (j.state === "done" || j.state === "failed") && <button className="link" onClick={() => redoStep(j)}>Redo this step</button>}
                     {j.videoUrl && j.kind !== "image" && j.state === "done" && <button className="link" onClick={() => continueFrom(j.videoUrl!, j.stage, j.hold, j.run, j.planIdx, j.lastFrame)}>{j.planIdx != null && j.run === seqRun && planSteps[j.planIdx + 1] ? `Continue: ${planSteps[j.planIdx + 1].label}` : j.stage != null ? (!j.hold && outfit.pauses ? "Continue: 3 s pause" : "Continue: next stage") : "Continue from last frame"}</button>}
