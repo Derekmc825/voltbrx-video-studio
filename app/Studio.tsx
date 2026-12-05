@@ -106,7 +106,8 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   // setting, then generate. Only app-made images open it (the server checks that too).
   const [attireSrc, setAttireSrc] = useState("");
   const [attireState, setAttireState] = useState<AttireState>("naked");
-  const [attireUpload, setAttireUpload] = useState(false); // the panel is showing your uploaded photo: New outfit only
+  const [attireUpload, setAttireUpload] = useState(false);
+  const [upBuild, setUpBuild] = useState(""); // body type for an uploaded photo's outfit edit ("" = keep as in the photo) // the panel is showing your uploaded photo: New outfit only
   const [seqRun, setSeqRun] = useState(""); // groups the clips of one sequence run
   // Plan: an ordered list of actions. "Start plan" expands it into steps (with pauses + transitions) that Continue walks through.
   const [plan, setPlanState] = useState<PlanItem[]>([]);
@@ -313,7 +314,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     const id = Math.random().toString(36).slice(2);
     const label = ATTIRE.find((a) => a.id === state)?.label || state;
     setJobs((js) => [{ id, state: "queued", createdAt: Date.now(), presetName: `Attire · ${label}`, prompt: "", model: imgModel.id, resolution, aspect, seconds: 0, backend: "runpod", media: "image", count: 1, imageUrl: source || "", thumb: source || "" } as Job, ...js]);
-    const r = await fetch("/api/attire", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source, imageData, state, body, outfit: outfitText, engine: imgModel.id === "runpod-wan-image" ? "wan" : "zimage" }) });
+    const r = await fetch("/api/attire", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source, imageData, state, body: !source && attireUpload ? { build: upBuild } : body, outfit: outfitText, engine: imgModel.id === "runpod-wan-image" ? "wan" : "zimage" }) });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
     else patch(id, { requestId: q.requestId, demo: q.demo, seed: q.seed, prompt: q.prompt || "", pick: q.pick, faceRef: q.faceRef, t2v: q.mode === "prompt" ? true : undefined });
@@ -802,11 +803,21 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
               </div>
               {attireUpload ? (
                 // Uploads: every body control shown greyed out and locked.
+                <>
+                {/* Unlocked for uploads: body type (clothed, used by the New outfit edit) (Derek 12-05). */}
+                <label className="body__f" style={{ display: "block", marginTop: 10, maxWidth: 240 }}>
+                  <span>Body type</span>
+                  <select value={upBuild} onChange={(e) => setUpBuild(e.target.value)}>
+                    <option value="">Keep as in the photo</option>
+                    {(BODY_FIELDS.find((f) => f.id === "build")?.options || []).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  </select>
+                </label>
                 <fieldset disabled title="Only for a woman made here from a description" style={{ marginTop: 10, border: 0, padding: 0, opacity: 0.35, pointerEvents: "none" }}>
                   {bodyGroup("Body")}
                   {bodyGroup("Intimate")}
                   {bodyGroup("Underwear")}
                 </fieldset>
+                </>
               ) : <div style={{ marginTop: 10 }}>
                 {bodyGroup("Body")}
                 {(attireState === "naked" || attireState === "bottom" || attireState === "underwear") && bodyGroup("Intimate")}
