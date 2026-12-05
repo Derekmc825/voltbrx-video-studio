@@ -99,6 +99,10 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   useEffect(() => { try { setOutfitState({ ...DEFAULT_OUTFIT, ...JSON.parse(localStorage.getItem("vbx-outfit") || "{}") }); } catch {} }, []);
   const [seqStage, setSeqStage] = useState<number | null>(null);
   const [seqHold, setSeqHold] = useState(false); // loaded stage is its 3 s pause clip
+  // Edit panel for an image this app generated: it becomes the reference, you pick what she wears and every body
+  // setting, then generate. Only app-made images open it (the server checks that too).
+  const [attireSrc, setAttireSrc] = useState("");
+  const [attireState, setAttireState] = useState<AttireState>("naked");
   const [seqRun, setSeqRun] = useState(""); // groups the clips of one sequence run
   // Plan: an ordered list of actions. "Start plan" expands it into steps (with pauses + transitions) that Continue walks through.
   const [plan, setPlanState] = useState<PlanItem[]>([]);
@@ -747,6 +751,31 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
 
       <div className="grid">
         <section className="panel">
+          {attireSrc && (
+            <div className="attire" style={{ border: "1px solid var(--accent)", borderRadius: 12, padding: 12, marginBottom: 16 }}>
+              <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+                <img src={attireSrc} alt="" style={{ width: 96, borderRadius: 8 }} />
+                <div style={{ flex: 1 }}>
+                  <h2 style={{ margin: 0 }}>Edit this woman</h2>
+                  <p className="note" style={{ margin: "4px 0 8px" }}>Her face, hair and the background stay exactly as they are; only her clothes and body are repainted.</p>
+                  <div className="chips">
+                    {ATTIRE.map((a) => (
+                      <button key={a.id} type="button" className={`preset${attireState === a.id ? " is-on" : ""}`} style={{ padding: "6px 12px" }} onClick={() => setAttireState(a.id)}>{a.label}</button>
+                    ))}
+                  </div>
+                </div>
+                <button type="button" className="link" onClick={() => setAttireSrc("")}>Close</button>
+              </div>
+              <div style={{ marginTop: 10 }}>
+                {bodyGroup("Body")}
+                {(attireState === "naked" || attireState === "bottom" || attireState === "underwear") && bodyGroup("Intimate")}
+                {attireState !== "naked" && attireState !== "outfit" && bodyGroup("Underwear")}
+              </div>
+              <button type="button" className="go" style={{ marginTop: 10 }} onClick={() => { changeAttire(attireState, attireSrc); window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" }); }}>
+                Generate: {ATTIRE.find((a) => a.id === attireState)?.label} · about $0.01
+              </button>
+            </div>
+          )}
           <h2>1 · {isImage ? "Photo to edit" : nsfw ? "Start image" : "Product photo"} <small className="opt">optional</small></h2>
           {dropZone}
           <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
@@ -1081,9 +1110,9 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                       <a key={i} className="link" href={u} {...(u.startsWith("data:") || u.startsWith("/api/file/") ? { download: `image-${j.id}-${i + 1}.png` } : { target: "_blank", rel: "noreferrer" })}>{j.images!.length > 1 ? `Image ${i + 1}` : "Open / download"}</a>
                     ))}
                     {j.images?.[0] && <button className="link" onClick={() => animate(j.images![0])}>Animate this</button>}
-                    {nsfw && j.state === "done" && j.images?.[0]?.startsWith("/api/file/") && (j.t2v || j.presetName.startsWith("Attire")) && ATTIRE.map((a) => (
-                      <button key={a.id} className="link" title="Repaints only her clothes; her face and the background stay as they are" onClick={() => changeAttire(a.id, j.images![0])}>{a.label}</button>
-                    ))}
+                    {nsfw && j.state === "done" && j.images?.[0]?.startsWith("/api/file/") && (j.t2v || j.presetName.startsWith("Attire")) && (
+                      <button className="link" title="Use this image as the reference: pick clothes / naked and every body setting" onClick={() => { setAttireSrc(j.images![0]); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Edit this woman</button>
+                    )}
                     {j.planIdx != null && j.run === seqRun && planSteps[j.planIdx] && (j.state === "done" || j.state === "failed") && <button className="link" onClick={() => redoStep(j)}>Redo this step</button>}
                     {j.videoUrl && j.kind !== "image" && j.state === "done" && <button className="link" onClick={() => continueFrom(j.videoUrl!, j.stage, j.hold, j.run, j.planIdx, j.lastFrame)}>{j.planIdx != null && j.run === seqRun && planSteps[j.planIdx + 1] ? `Continue: ${planSteps[j.planIdx + 1].label}` : j.stage != null ? (!j.hold && outfit.pauses ? "Continue: 3 s pause" : "Continue: next stage") : "Continue from last frame"}</button>}
                     <button className="link" onClick={() => navigator.clipboard.writeText(j.prompt)}>Copy prompt</button>
