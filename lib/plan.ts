@@ -70,7 +70,9 @@ export function expandPlan(items: PlanItem[], presets: Preset[], o: Outfit, b: B
     if (!sl?.enabled) return;
     bridge(n === 0 ? startPose() : o.pose === "seated" ? "sitting" : "standing");
     steps.push({ kind: "stage", n, hold: false, label: sl.label, wear: stillWearing(n) });
-    if (o.pauses && n !== 5) steps.push({ kind: "stage", n, hold: true, label: `${sl.label.replace(/^\d · /, "")} · pause`, wear: stillWearing(n) });
+    // Panties come off over two clips (turn + start, then the rest from behind), whether or not pauses are on.
+    if (n === 4) steps.push({ kind: "stage", n, hold: true, label: "Panties off · part 2", wear: stillWearing(n) });
+    else if (o.pauses && n !== 5) steps.push({ kind: "stage", n, hold: true, label: `${sl.label.replace(/^\d · /, "")} · pause`, wear: stillWearing(n) });
     pose = o.pose === "seated" ? "sitting" : "standing";
     lastStage = Math.max(lastStage, n);
   };
