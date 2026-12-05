@@ -428,8 +428,8 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     // tilted head, which distorts when pasted onto a straight-on face (test 12-04). Fallback: the original image.
     const first = jobs.filter((x) => x.run === seqRun && x.planIdx === 0 && x.state === "done" && x.lastFrame).sort((a, b) => b.createdAt - a.createdAt)[0];
     const faceRef = first?.lastFrame || runRef;
-    if (first?.lastFrame === last) { setAnchorNote("This frame is the face reference for the rest of the sequence."); return await (await fetch(last)).blob(); }
-    if (outfit.keepFace !== false && faceRef) {
+    if (outfit.keepFace === true && first?.lastFrame === last) { setAnchorNote("This frame is the face reference for the rest of the sequence."); return await (await fetch(last)).blob(); }
+    if (outfit.keepFace === true && faceRef) {
       try {
         const r = await fetch("/api/anchor", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: last, ref: faceRef }) });
         const d = await r.json();
@@ -552,7 +552,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                   <label className="check body__f" style={{ alignSelf: "end" }}>
                     <input type="checkbox" checked={outfit.pauses} onChange={(e) => setOutfit({ ...outfit, pauses: e.target.checked })} /><span>3 s pause after each stage</span></label>
                   <label className="check body__f" style={{ alignSelf: "end" }}>
-                    <input type="checkbox" checked={outfit.keepFace !== false} onChange={(e) => setOutfit({ ...outfit, keepFace: e.target.checked })} /><span>Keep her face from the first clip</span></label>
+                    <input type="checkbox" checked={outfit.keepFace === true} onChange={(e) => setOutfit({ ...outfit, keepFace: e.target.checked })} /><span>Blend her face from the first clip onto each new start frame (optional)</span></label>
                   <label className="check body__f" style={{ alignSelf: "end" }}>
                     <input type="checkbox" checked={outfit.sunglasses} onChange={(e) => setOutfit({ ...outfit, sunglasses: e.target.checked })} /><span>Wearing sunglasses</span></label>
                 </div>
