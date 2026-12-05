@@ -106,6 +106,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   // setting, then generate. Only app-made images open it (the server checks that too).
   const [attireSrc, setAttireSrc] = useState("");
   const [attireState, setAttireState] = useState<AttireState>("naked");
+  const [attireUpload, setAttireUpload] = useState(false); // the panel is showing your uploaded photo: New outfit only
   const [seqRun, setSeqRun] = useState(""); // groups the clips of one sequence run
   // Plan: an ordered list of actions. "Start plan" expands it into steps (with pauses + transitions) that Continue walks through.
   const [plan, setPlanState] = useState<PlanItem[]>([]);
@@ -236,12 +237,16 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     return () => clearInterval(t);
   }, [jobs, patch]);
 
-  const onFile = async (f: File | undefined | null) => {
+  // upload = you picked or dropped the photo yourself (not a video frame / "Animate this"): it opens "Edit this woman"
+  // with only New outfit, since undress edits only run on women made here from a description (Derek 12-05).
+  const onFile = async (f: File | undefined | null, upload = false) => {
     if (!f) return;
     if (!/^image\//.test(f.type)) { setError("Pick an image file"); return; }
+    const nextPreview = URL.createObjectURL(f);
     setError("");
     setFile(f);
-    setPreview(URL.createObjectURL(f));
+    setPreview(nextPreview);
+    if (upload && nsfw) { setAttireUpload(true); setAttireState("outfit"); setAttireSrc(nextPreview); }
   };
 
   const secs = lengthOf(model, seconds); // the length this model will actually make
@@ -632,12 +637,12 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
             onClick={() => inputRef.current?.click()}
             onDragOver={(e) => { e.preventDefault(); setOver(true); }}
             onDragLeave={() => setOver(false)}
-            onDrop={(e) => { e.preventDefault(); setOver(false); onFile(e.dataTransfer.files[0]); }}
+            onDrop={(e) => { e.preventDefault(); setOver(false); onFile(e.dataTransfer.files[0], true); }}
           >
             {preview ? <img src={preview} alt="Start image" /> : <div>Drop {nsfw ? "a start image" : "a product photo"} here<br /><small>or click to choose · JPG / PNG / WebP</small></div>}
           </div>
   );
-  const removePhoto = preview ? <button className="link" style={{ marginTop: 8 }} onClick={() => { setFile(null); setPreview(""); if (inputRef.current) inputRef.current.value = ""; }}>Remove photo</button> : null;
+  const removePhoto = preview ? <button className="link" style={{ marginTop: 8 }} onClick={() => { setFile(null); setPreview(""); if (attireUpload) { setAttireSrc(""); setAttireUpload(false); } if (inputRef.current) inputRef.current.value = ""; }}>Remove photo</button> : null;
 
   // ---- Guided setup (pop-up): goal first, then scene / body / outfit / actions, then review ----
   const wizSteps = ["goal", "start", "scene", "body", "intimate", ...(goal !== "clip" ? ["outfit"] : []), ...(goal !== "undress" ? ["actions"] : []), "review"];
@@ -784,28 +789,28 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                 <img src={attireSrc} alt="" style={{ width: 96, borderRadius: 8 }} />
                 <div style={{ flex: 1 }}>
                   <h2 style={{ margin: 0 }}>Edit this woman</h2>
-                  <p className="note" style={{ margin: "4px 0 8px" }}>Her face, hair and the background stay exactly as they are; only her clothes and body are repainted.</p>
+                  <p className="note" style={{ margin: "4px 0 8px" }}>{attireUpload ? "Your uploaded photo: only her clothes are repainted; her face, hair and the background stay as they are. Undress options only work on a woman made here from a description." : "Her face, hair and the background stay exactly as they are; only her clothes and body are repainted."}</p>
                   <div className="chips">
-                    {ATTIRE.map((a) => (
+                    {ATTIRE.filter((a) => !attireUpload || a.id === "outfit").map((a) => (
                       <button key={a.id} type="button" className={`preset${attireState === a.id ? " is-on" : ""}`} style={{ padding: "6px 12px" }} onClick={() => setAttireState(a.id)}>{a.label}</button>
                     ))}
                   </div>
                 </div>
-                <button type="button" className="link" onClick={() => setAttireSrc("")}>Close</button>
+                <button type="button" className="link" onClick={() => { setAttireSrc(""); setAttireUpload(false); }}>Close</button>
               </div>
-              <div style={{ marginTop: 10 }}>
+              {!attireUpload && <div style={{ marginTop: 10 }}>
                 {bodyGroup("Body")}
                 {(attireState === "naked" || attireState === "bottom" || attireState === "underwear") && bodyGroup("Intimate")}
                 {attireState !== "naked" && attireState !== "outfit" && bodyGroup("Underwear")}
-              </div>
-              <button type="button" className="go" style={{ marginTop: 10 }} onClick={() => { changeAttire(attireState, attireSrc); window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" }); }}>
+              </div>}
+              <button type="button" className="go" style={{ marginTop: 10 }} onClick={() => { if (attireUpload) changeAttire("outfit"); else changeAttire(attireState, attireSrc); window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" }); }}>
                 Generate: {ATTIRE.find((a) => a.id === attireState)?.label} · about $0.01
               </button>
             </div>
           )}
           <h2>1 · {isImage ? "Photo to edit" : nsfw ? "Start image" : "Product photo"} <small className="opt">optional</small></h2>
           {dropZone}
-          <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
+          <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0], true)} />
           {removePhoto}
           {nsfw && isImage && file && (
             <p className="note" style={{ marginBottom: 6 }}>
@@ -1138,7 +1143,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                     ))}
                     {j.images?.[0] && <button className="link" onClick={() => animate(j.images![0])}>Animate this</button>}
                     {nsfw && j.state === "done" && j.images?.[0]?.startsWith("/api/file/") && (j.t2v || j.presetName.startsWith("Attire")) && (
-                      <button className="link" title="Use this image as the reference: pick clothes / naked and every body setting" onClick={() => { setAttireSrc(j.images![0]); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Edit this woman</button>
+                      <button className="link" title="Use this image as the reference: pick clothes / naked and every body setting" onClick={() => { setAttireUpload(false); setAttireSrc(j.images![0]); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Edit this woman</button>
                     )}
                     {j.planIdx != null && j.run === seqRun && planSteps[j.planIdx] && (j.state === "done" || j.state === "failed") && <button className="link" onClick={() => redoStep(j)}>Redo this step</button>}
                     {j.videoUrl && j.kind !== "image" && j.state === "done" && <button className="link" onClick={() => continueFrom(j.videoUrl!, j.stage, j.hold, j.run, j.planIdx, j.lastFrame)}>{j.planIdx != null && j.run === seqRun && planSteps[j.planIdx + 1] ? `Continue: ${planSteps[j.planIdx + 1].label}` : j.stage != null ? (!j.hold && outfit.pauses ? "Continue: 3 s pause" : "Continue: next stage") : "Continue from last frame"}</button>}
