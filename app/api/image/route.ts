@@ -35,17 +35,32 @@ export async function POST(req: Request) {
       return Response.json({ error: "RunPod rejected the job", detail: r.body }, { status: 502 });
     }
     const id = (r.body as { id: string }).id;
-    // Made from a description alone (no input photo): mark it, so the attire tool knows this person is app-generated.
-    // It also keeps the seed, prompt and clothing sentence, so the attire buttons can redraw her with only the clothes changed.
-    if (!image) {
-      const dress = typeof b.dress === "string" && b.dress && b.prompt.includes(b.dress) ? b.dress : "";
-      await fs.mkdir(OUT_DIR, { recursive: true });
-      await fs.writeFile(path.join(OUT_DIR, `${id}.origin`), JSON.stringify({ app: true, seed, prompt: b.prompt.slice(0, 2600), dress, model: m.id, aspect: b.aspect, count }));
-    }
+    const dress =
+      typeof b.dress === "string" &&
+      b.dress &&
+      b.prompt.includes(b.dress)
+        ? b.dress
+        : "";
+
+    await fs.mkdir(OUT_DIR, { recursive: true });
+
+    await fs.writeFile(
+      path.join(OUT_DIR, `${id}.origin`),
+      JSON.stringify({
+        app: !image,
+        from: image ? "image" : "text",
+        seed,
+        prompt: b.prompt.slice(0, 2600),
+        dress,
+        model: m.id,
+        aspect: b.aspect,
+        count,
+      }),
+    );
+
     track(id);
     return Response.json({ requestId: id, seed });
   }
-
   const edit = !!b.imageUrl && b.imageUrl !== "demo-photo";
   const endpoint = b.imageUrl ? m.i2i : m.t2i;
   const input: Record<string, unknown> = { prompt: b.prompt.slice(0, 1500), num_images: count, seed };

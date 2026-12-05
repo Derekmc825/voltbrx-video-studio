@@ -3,11 +3,14 @@ import { NEGATIVE_PROMPT, NSFW_NEGATIVE } from "@/lib/presets";
 import { demoMode, falFetch, QUEUE } from "@/lib/fal";
 import { runpodFetch, runpodReady, wanAioWorkflow, wanFullWorkflow } from "@/lib/runpod";
 import { resolveLoras, withTriggers } from "@/lib/loras";
-import { track } from "@/lib/store";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { OUT_DIR, track } from "@/lib/store";
+import { sentFromApp } from "@/lib/provenance";
 
 export const runtime = "nodejs";
 
-type Body = { backend?: "fal" | "runpod"; imageData?: string; imageUrl: string; prompt: string; model: string; resolution: Resolution; aspect: Aspect; seconds?: number; sound?: boolean; seed?: number; loras?: unknown; smooth?: boolean; accelHigh?: number; accelLow?: number; steps?: number; sampler?: string; refData?: string; negative?: string };
+type Body = { backend?: "fal" | "runpod"; imageData?: string; imageUrl: string; prompt: string; model: string; resolution: Resolution; aspect: Aspect; seconds?: number; sound?: boolean; seed?: number; loras?: unknown; smooth?: boolean; accelHigh?: number; accelLow?: number; steps?: number; sampler?: string; refData?: string; negative?: string; startFrom?: string; refFrom?: string };
 
 // Starts one video job on fal's queue and returns at once; the browser polls /api/status.
 // (Videos take 1–5 minutes, longer than a Vercel function should wait.)
@@ -89,7 +92,27 @@ async function runpodJob(b: Body) {
     return Response.json({ error: "RunPod rejected the job", detail: r.body }, { status: 502 });
   }
   const id = (r.body as { id: string }).id;
-  track(id); // keep checking in the background and save the clip to ./outputs when it lands
-  console.log(`[generate] runpod queued ${id} model=${full ? "full" : "aio"} photo=${!!image} loras=${loras.length} smooth=${!!b.smooth} steps=${b.steps ?? "default"}`);
+
+  const made =
+    (!image || (await sentFromApp(image, b.startFrom))) &&
+    (!ref || (await sentFromApp(ref, b.refFrom)));
+
+  // Save an origin marker for every generated clip.
+  await fs
+    .writeFile(
+      path.join(OUT_DIR, `${id}.origin`),
+      JSON.stringify({
+        app: made,
+        from: "video",
+      }),
+    )
+    .catch((e) => console.error("[generate] origin", e));
+
+  track(id); // Keep checking in the background and save the clip.
+
+  console.log(
+    `[generate] runpod queued ${id} model=${full ? "full" : "aio"} photo=${!!image} loras=${loras.length} smooth=${!!b.smooth} steps=${b.steps ?? "default"} appMade=${made}`,
+  );
+
   return Response.json({ requestId: id, seed });
 }
