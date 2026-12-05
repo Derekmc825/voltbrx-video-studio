@@ -255,15 +255,21 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const bodyText = nsfw ? describeBody(body, wearNow || dressedStill ? { top: false, bottom: false } : undefined, dressedStill ? { chest: false, intimate: false } : visNow) : "";
   const dressText = !dressedStill ? "" : [
     /\b(wearing|dressed in|outfit|shirt|t-shirt|dress|jeans|top|hoodie|sweater|skirt|shorts|leggings|jacket|bikini)\b/i.test(extra) ? "" : `She is fully dressed in her ${outfit.top || "t-shirt"}${outfit.top === "dress" ? "" : ` and ${outfit.bottoms || "jeans"}`}, normal everyday clothes covering her body.`,
-    "Full body photo from head to knees, she stands facing the camera.",
   ].filter(Boolean).join(" ");
+  // Framing goes FIRST in the prompt: the model weighs the opening words most (it ignored a framing line at the end).
+  const FRAME: Record<string, string> = {
+    full: "Full-length wide shot of a woman standing, her entire body in frame from the top of her head to her feet, shoes and floor visible, camera several meters away.",
+    knees: "Wide shot of a woman standing, framed from the top of her head down to her knees, camera a few meters away.",
+    waist: "Medium shot of a woman, framed from her head to her waist.",
+  };
+  const frameText = dressedStill ? FRAME[body.framing || "full"] || FRAME.full : "";
   const sceneText = nsfw ? describeScene(body, !!file) : "";
   // Order: your idea, body & look, action wording, then the scene (last, so it wins over anything in the action).
   // In the undress sequence / a plan, the stages say what she's wearing, so "wearing ..." is dropped from the idea.
   const ideaText = nsfw && (seqStage != null || stepWear != null) ? stripClothes(extra) : extra.trim();
   // The scene / look sentences only ride along with real content (an idea, body picks or an action).
   const hasCore = !!(ideaText || bodyText || action.trim());
-  const fullPrompt = nsfw ? (hasCore ? [ideaText, bodyText, dressText, action.trim(), sceneText].filter(Boolean).join(" ") : "") : extra.trim();
+  const fullPrompt = nsfw ? (hasCore ? [frameText, ideaText, bodyText, dressText, action.trim(), sceneText].filter(Boolean).join(" ") : "") : extra.trim();
   const count = isImage ? (fullPrompt ? 1 : 0) : picked.length || (fullPrompt ? 1 : 0);
   const cost = useMemo(() => (isImage ? imgModel.price(imgCount) : count * model.price(resolution, secs, withSound)), [isImage, imgModel, imgCount, count, model, resolution, secs, withSound]);
   const needsPhoto = !isImage && !file && !model.t2vId;
@@ -278,7 +284,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     const r = await fetch("/api/image", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ backend: base.backend, model: base.model, prompt: base.prompt, aspect: base.aspect, count: base.count, strength: base.strength, imageUrl: base.t2v ? "" : base.imageUrl, imageData, loras: dressedStill ? [] : base.loras, negative: dressedStill ? "nude, naked, topless, bare breasts, nipples, exposed body, underwear only, lingerie" : undefined }),
+      body: JSON.stringify({ backend: base.backend, model: base.model, prompt: base.prompt, aspect: base.aspect, count: base.count, strength: base.strength, imageUrl: base.t2v ? "" : base.imageUrl, imageData, loras: dressedStill ? [] : base.loras, negative: dressedStill ? `nude, naked, topless, bare breasts, nipples, exposed body, underwear only, lingerie${(body.framing || "full") === "waist" ? "" : ", close-up, portrait, headshot, upper body only, cropped legs, cropped at the waist"}` : undefined }),
     });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });

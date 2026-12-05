@@ -11,6 +11,7 @@ export const BODY_FIELDS: BodyField[] = [
     ["on a city rooftop", "Rooftop / city"], ["in a photo studio with a plain backdrop", "Studio"], ["in a cozy bedroom", "Bedroom"], ["in a living room at home", "Living room / home"],
     ["in a bathroom", "Bathroom"], ["in a glass shower", "Shower"], ["in a kitchen", "Kitchen"], ["in a hotel room", "Hotel room"],
     ["in the back seat of a car", "Car"], ["in an office", "Office"], ["in a gym", "Gym"], ["in a sauna", "Sauna"]] },
+  { id: "framing", label: "Framing (new images)", group: "Scene", options: [["full", "Full body, head to toe"], ["knees", "Head to knees"], ["waist", "Waist up"]] },
   { id: "style", label: "Quality / style", group: "Scene", options: [
     ["amateur", "Amateur (realistic)"], ["professional", "Professional"], ["lowlight", "Low light"], ["phone", "Smartphone (raw, most realistic)"], ["film", "Film / vintage"]] },
   { id: "light", label: "Lighting", group: "Scene", options: [
