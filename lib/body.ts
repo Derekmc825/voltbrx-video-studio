@@ -12,7 +12,7 @@ export const BODY_FIELDS: BodyField[] = [
     ["in a bathroom", "Bathroom"], ["in a glass shower", "Shower"], ["in a kitchen", "Kitchen"], ["in a hotel room", "Hotel room"],
     ["in the back seat of a car", "Car"], ["in an office", "Office"], ["in a gym", "Gym"], ["in a sauna", "Sauna"]] },
   { id: "style", label: "Quality / style", group: "Scene", options: [
-    ["amateur", "Amateur (realistic)"], ["professional", "Professional"], ["lowlight", "Low light"], ["phone", "Phone video"], ["film", "Film / vintage"]] },
+    ["amateur", "Amateur (realistic)"], ["professional", "Professional"], ["lowlight", "Low light"], ["phone", "Smartphone (raw, most realistic)"], ["film", "Film / vintage"]] },
   { id: "light", label: "Lighting", group: "Scene", options: [
     ["natural daylight", "Daylight"], ["warm golden hour sunlight", "Golden hour"], ["soft window light", "Soft window light"], ["dim warm lamp light", "Dim / lamp"],
     ["night, moody low light", "Night"], ["neon lights", "Neon"], ["bright professional studio lighting", "Studio lights"], ["candlelight", "Candlelight"], ["harsh phone camera flash", "Phone flash"]] },
@@ -26,6 +26,7 @@ export const BODY_FIELDS: BodyField[] = [
   { id: "build", label: "Body type", group: "Body", options: o("Slim", "Athletic", "Fit", "Natural", "Curvy", "Thick", "Plus-size") },
   { id: "breasts", label: "Breast size", group: "Body", options: o("Very small", "Small", "Medium", "Large", "Very large") },
   { id: "shape", label: "Breast shape", group: "Body", options: o("Perky", "Natural", "Slightly sagging", "Sagging") },
+  { id: "firm", label: "Breast firmness", group: "Body", options: o("Firm", "Natural", "Soft") },
   { id: "areola", label: "Areola size", group: "Body", options: o("Small", "Medium", "Large") },
   { id: "nipple", label: "Nipple color", group: "Body", options: o("Pink", "Rosy", "Light brown", "Dark brown") },
   { id: "tan", label: "Tan lines", group: "Body", options: [["none", "No tan lines"], ["bikini", "Bikini tan lines"]] },
@@ -67,12 +68,54 @@ const STYLE: Record<string, string> = {
   amateur: "Candid amateur video, handheld with slight natural shake, unposed and unpolished, no retouching.",
   professional: "Shot by a professional photographer on a full-frame camera: sharp focus, natural colors, true-to-life skin, no retouching.",
   lowlight: "Low light: dim and moody, soft shadows, natural film grain, realistic low-light camera noise.",
-  phone: "Shot on a phone: handheld vertical cellphone video, casual and spontaneous, phone camera quality.",
+  phone: "Raw smartphone video: phone on a stand, wide phone lens with everything in focus, flat natural colors, slight digital noise, plain available light, no color grading, no blurred background.",
   film: "Vintage film look: 35mm film grain, warm faded tones, soft contrast.",
 };
 
 // With a start image: keep her face and identity identical to the first frame.
-export const FACE_LOCK = "She is the same person as in the first frame in every frame: identical face, features, hair length and hairstyle; her identity never changes.";
+export const FACE_LOCK = "Same person as the first frame throughout: identical face, hair length and hairstyle.";
+
+// Breast wording comes from the picks (run 3, 12-04: "small, perky" came out large and round because the fixed
+// "real weight, hang with gravity" sentence and the breast-physics LoRA pushed the other way).
+const SIZE: Record<string, string> = {
+  "very small": "very small, nearly flat breasts (A cup)", small: "small breasts (A-B cup, a small handful)", medium: "medium breasts (C cup)",
+  large: "large, full breasts (D cup)", "very large": "very large, heavy breasts",
+};
+const SHAPE: Record<string, string> = { perky: "perky, sitting high on her chest", natural: "a natural teardrop shape", "slightly sagging": "slightly sagging", sagging: "sagging, hanging low" };
+const FIRM: Record<string, string> = { firm: "firm, holding their shape", natural: "", soft: "soft" };
+const small = (b: Body) => /small/.test(b.breasts || "");
+export function breastLine(b: Body): string {
+  const size = SIZE[(b.breasts || "").trim()];
+  return size ? `She has ${size}${small(b) ? "; her chest is small in and out of clothes" : ""}.` : "";
+}
+// Once her chest is bare: shape, firmness and calm movement.
+export function bareBreasts(b: Body): string {
+  const bits = [SHAPE[(b.shape || "").trim()], FIRM[(b.firm || "").trim()], "natural and slightly uneven"].filter(Boolean).join(", ");
+  return `Her bare breasts are ${bits}. They stay almost still as she moves.`;
+}
+const BRA_DETAIL: Record<string, string> = {
+  bralette: "thin, unpadded and wire-free, a soft pull-on with no clasp, lying flat against her chest", "push-up bra": "padded, with underwire",
+  "demi bra": "low-cut, with underwire and a back clasp", "sports bra": "tight and flattening, no clasp", "bikini top": "a string triangle top tied at the neck and back",
+};
+const BOTTOM_DETAIL: Record<string, string> = {
+  "cheeky panties": "wide fabric side bands about two inches tall, like briefs, with full coverage in front and most of her butt covered at the back", thong: "a narrow strip at the back",
+  "g-string": "thin strings", boyshorts: "shorts-style, covering her whole butt", briefs: "full coverage front and back", "bikini bottoms": "full bikini coverage",
+};
+// One short sentence on how the underwear is cut, for the clips where it shows.
+export function underwearDetail(b: Body, show: { top: boolean; bottom: boolean }): string {
+  const t = show.top ? BRA_DETAIL[(b.bra || "").trim()] : "", u = show.bottom ? BOTTOM_DETAIL[(b.bottom || "").trim()] : "";
+  const pl = /(panties|shorts|briefs|bottoms)$/.test(b.bottom || "");
+  return [t ? `Her ${b.bra} is ${t}.` : "", u ? `Her ${b.bottom === "cheeky panties" ? "panties" : b.bottom} ${pl ? "have" : "has"} ${u}.` : ""].filter(Boolean).join(" ");
+}
+// Extra negatives from the picks (NAG makes negatives work at CFG 1).
+export function bodyNegative(b: Body): string {
+  const n = ["bouncing breasts, jiggling breasts, exaggerated breast physics"];
+  if (small(b)) n.push("large breasts, big breasts, huge breasts, heavy breasts, deep cleavage");
+  if (b.bra === "bralette") n.push("padded bra, push-up bra, underwire, molded cups");
+  if (/cheeky|boyshorts|briefs/.test(b.bottom || "")) n.push("thong, g-string, string sides, string bikini, thin side straps, high-cut bikini bottoms");
+  if (b.pubic === "stubble" || b.pubic === "shaved") n.push("pubic bush, thick pubic hair");
+  return n.join(", ");
+}
 
 export function describeScene(b: Body, hasImage: boolean): string {
   const loc = (b.location || "").trim();
@@ -96,7 +139,8 @@ export function wornBottom(b: Body): string {
   const bottom = (b.bottom || "").trim();
   if (!bottom || bottom === "no panties") return "";
   const color = b.matching === "1" ? b.braColor || b.bottomColor : b.bottomColor;
-  return art([color, b.material, bottom].filter(Boolean).join(" "));
+  // "Cheeky" alone renders as a string thong (test 12-04), so the prompt names the cut the model knows.
+  return art([color, b.material, bottom === "cheeky panties" ? "hipster brief panties" : bottom].filter(Boolean).join(" "));
 }
 
 // keep: which underwear is still on (the undress sequence drops removed items from the description).
@@ -117,16 +161,19 @@ export function describeBody(b: Body, keep: { top: boolean; bottom: boolean } = 
   const hair = [g("hairLen"), g("hairStyle"), g("hairColor")].filter(Boolean).join(" ");
   const marks = g("faceMarks");
   if (hair || marks) parts.push(`She has ${[hair ? `${hair} hair` : "", marks].filter(Boolean).join(" and ")}.`);
-  const breast = [g("breasts"), g("shape")].filter(Boolean).join(", ");
   const nip = !vis.chest ? "" : [g("areola") ? `${g("areola")} areolas` : "", g("nipple") ? `${g("nipple")} nipples` : ""].filter(Boolean).join(" and ");
-  if (breast || nip) parts.push(`She has ${breast ? `${breast} breasts` : "breasts"}${nip ? ` with ${nip}` : ""}.`);
-  if (g("tan") === "bikini") parts.push("She has clear bikini tan lines: noticeably paler skin where a bikini top and bottom covered her, contrasting with the tan on the rest of her body.");
+  if (breastLine(b)) parts.push(breastLine(b));
+  if (vis.chest && (g("breasts") || g("shape") || g("firm"))) parts.push(bareBreasts(b));
+  if (nip) parts.push(`She has ${nip}.`);
+  if (g("tan") === "bikini") parts.push("Clear bikini tan lines: much paler skin where a bikini top and bottom covered her.");
   if (g("tan") === "none") parts.push("Even skin tone, no tan lines.");
   if (g("butt")) parts.push(`She has a ${g("butt")} butt.`);
 
   if (vis.intimate && g("pubic")) {
     const col = g("pubicColor") === "match" || !g("pubicColor") ? "matching the hair on her head" : g("pubicColor");
-    parts.push(g("pubic") === "shaved" ? "Her pubic area is fully shaved and smooth." : `She has ${g("pubic")} pubic hair, ${col}.`);
+    parts.push(g("pubic") === "shaved" ? "Her pubic area is fully shaved and smooth."
+      : g("pubic") === "stubble" ? "Her pubic area is shaved with a few days of regrowth: a faint shadow of very short stubble, the skin showing through."
+      : `She has ${g("pubic")} pubic hair, ${col}.`);
   }
   const vulva = !vis.intimate ? [] : [
     g("vulva") === "visible" ? "visible inner labia" : g("vulva") === "tucked" ? "inner labia tucked inside her outer lips" : g("vulva") === "puffy" ? "a puffy mound" : "",

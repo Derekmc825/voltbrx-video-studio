@@ -7,7 +7,7 @@ import { track } from "@/lib/store";
 
 export const runtime = "nodejs";
 
-type Body = { backend?: "fal" | "runpod"; imageData?: string; imageUrl: string; prompt: string; model: string; resolution: Resolution; aspect: Aspect; seconds?: number; sound?: boolean; seed?: number; loras?: unknown; smooth?: boolean; accelHigh?: number; accelLow?: number; steps?: number; sampler?: string; refData?: string };
+type Body = { backend?: "fal" | "runpod"; imageData?: string; imageUrl: string; prompt: string; model: string; resolution: Resolution; aspect: Aspect; seconds?: number; sound?: boolean; seed?: number; loras?: unknown; smooth?: boolean; accelHigh?: number; accelLow?: number; steps?: number; sampler?: string; refData?: string; negative?: string };
 
 // Starts one video job on fal's queue and returns at once; the browser polls /api/status.
 // (Videos take 1–5 minutes, longer than a Vercel function should wait.)
@@ -72,13 +72,15 @@ async function runpodJob(b: Body) {
   if (image && image.length > 7_000_000) return Response.json({ error: "Photo too large" }, { status: 413 });
   const ref = b.refData && /^data:image\/(jpeg|png|webp);base64,/.test(b.refData) && b.refData.length < 3_000_000 ? b.refData : undefined;
   const loras = resolveLoras(b.loras, "video");
-  const prompt = withTriggers(b.prompt.slice(0, 2000), loras);
+  const prompt = withTriggers(b.prompt.slice(0, 2600), loras);
+  // Extra negatives from the body picks (plain words only).
+  const negative = [NSFW_NEGATIVE, typeof b.negative === "string" ? b.negative.replace(/[^a-zA-Z0-9 ,'-]/g, "").slice(0, 400) : ""].filter(Boolean).join(", ");
   const full = b.model === "runpod/wan22-full" && process.env.WAN_FULL === "1";
   if (full && !image) return Response.json({ error: "Wan 2.2 full needs a start image" }, { status: 400 });
   const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(2, Math.max(0, v)) : d);
   const input = full
-    ? wanFullWorkflow({ prompt, negative: NSFW_NEGATIVE, seed, resolution, aspect: b.aspect, seconds, image: image!, loras, smooth: !!b.smooth, accelHigh: num(b.accelHigh, 0.5), accelLow: num(b.accelLow, 1) })
-    : wanAioWorkflow({ prompt, negative: NSFW_NEGATIVE, seed, resolution, aspect: b.aspect, seconds, image, loras, smooth: !!b.smooth, steps: Number(b.steps) || undefined, sampler: typeof b.sampler === "string" ? b.sampler : undefined, ref });
+    ? wanFullWorkflow({ prompt, negative, seed, resolution, aspect: b.aspect, seconds, image: image!, loras, smooth: !!b.smooth, accelHigh: num(b.accelHigh, 0.5), accelLow: num(b.accelLow, 1) })
+    : wanAioWorkflow({ prompt, negative, seed, resolution, aspect: b.aspect, seconds, image, loras, smooth: !!b.smooth, steps: Number(b.steps) || undefined, sampler: typeof b.sampler === "string" ? b.sampler : undefined, ref });
 
   if (!runpodReady()) return Response.json({ demo: true, requestId: `demo-${Date.now()}`, seed });
   const r = await runpodFetch("/run", { method: "POST", body: JSON.stringify({ input }) });

@@ -43,7 +43,7 @@ export function transitionAction(from: string, to: string, state: string) {
   const naked = /naked|topless/.test(state);
   return {
     action: `${move} ${state ? `She is ${state}. ` : ""}Nothing else happens: smooth, unhurried, natural movement. ${CAM} ${REAL}`,
-    loras: naked ? [{ id: "general", strength: 0.4 }, { id: "boobphys", strength: 0.5 }] : [{ id: "boobphys", strength: 0.4 }],
+    loras: naked ? [{ id: "general", strength: 0.4 }] : [],
     seconds: 4,
   };
 }

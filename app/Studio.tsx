@@ -5,7 +5,7 @@ import { MODELS, RUNPOD_MODEL, RUNPOD_MODELS, getModel, runpodEstimate, lengthOf
 import { PRESETS, buildPrompt } from "@/lib/presets";
 import { IMAGE_MODELS, RUNPOD_IMAGE_MODEL, getImageModel } from "@/lib/imageModels";
 import type { Preset, PublicLora } from "@/lib/loras";
-import { BODY_FIELDS, describeBody, describeScene, stripClothes, wornBottom, wornTop, type Body } from "@/lib/body";
+import { BODY_FIELDS, bodyNegative, describeBody, describeScene, stripClothes, wornBottom, wornTop, type Body } from "@/lib/body";
 import { expandPlan, itemLabel, stepAction, type PlanItem, type Step } from "@/lib/plan";
 import { BOTTOMS, DEFAULT_OUTFIT, FINALES, POSES, TOPS, holdAction, nextStage, stageAction, stages, stillWearing, type Outfit } from "@/lib/sequence";
 
@@ -329,7 +329,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     const r = await fetch("/api/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ backend: base.backend, imageData, imageUrl: base.imageUrl, prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, sound: base.sound, seed, loras: base.loras, smooth: base.smooth, steps: base.steps, refData: base.planIdx != null && runRef ? runRef : undefined, accelHigh: base.accelHigh, accelLow: base.accelLow }),
+      body: JSON.stringify({ backend: base.backend, imageData, imageUrl: base.imageUrl, prompt: base.prompt, model: base.model, resolution: base.resolution, aspect: base.aspect, seconds: base.seconds, sound: base.sound, seed, loras: base.loras, negative: nsfw ? bodyNegative(body) : undefined, smooth: base.smooth, steps: base.steps, refData: base.planIdx != null && runRef ? runRef : undefined, accelHigh: base.accelHigh, accelLow: base.accelLow }),
     });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
@@ -520,7 +520,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                           <select value={body[f.id] || ""} onChange={(e) => {
                             setBody({ ...body, [f.id]: e.target.value });
                             // Amateur style also turns on the Amateur look LoRA (0.6) when there's a free slot.
-                            if (f.id === "style" && e.target.value === "amateur" && !("amateur" in loraOn) && lorasPicked.length < 3 && loras.some((l) => l.id === "amateur"))
+                            if (f.id === "style" && (e.target.value === "amateur" || e.target.value === "phone") && !("amateur" in loraOn) && lorasPicked.length < 3 && loras.some((l) => l.id === "amateur"))
                               saveLoras({ ...loraOn, amateur: 0.6 });
                           }}>
                             <option value="">{f.id === "style" ? "Any" : f.group === "Scene" ? "Match start image" : "Any"}</option>
