@@ -240,7 +240,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   }, [jobs, patch]);
 
   // upload = you picked or dropped the photo yourself (not a video frame / "Animate this"): it opens "Edit this woman"
-  // with only New outfit, since undress edits only run on women made here from a description (Derek 12-05).
+  // with all attire options enabled (outfit + undress).
   const onFile = async (f: File | undefined | null, upload = false) => {
     if (!f) return;
     if (!/^image\//.test(f.type)) { setError("Pick an image file"); return; }
@@ -315,7 +315,10 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     const id = Math.random().toString(36).slice(2);
     const label = ATTIRE.find((a) => a.id === state)?.label || state;
     setJobs((js) => [{ id, state: "queued", createdAt: Date.now(), presetName: `Attire · ${label}`, prompt: "", model: imgModel.id, resolution, aspect, seconds: 0, backend: "runpod", media: "image", count: 1, imageUrl: source || "", thumb: source || "" } as Job, ...js]);
-    const r = await fetch("/api/attire", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source, imageData, state, body: !source && attireUpload ? { build: upBuild } : body, outfit: outfitText, engine: imgModel.id === "runpod-wan-image" ? "wan" : "zimage" }) });
+    const bodyPayload = attireUpload
+      ? { ...body, ...(upBuild ? { build: upBuild } : {}) }
+      : body;
+    const r = await fetch("/api/attire", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source, imageData, state, body: bodyPayload, outfit: outfitText, engine: imgModel.id === "runpod-wan-image" ? "wan" : "zimage" }) });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
     else patch(id, { requestId: q.requestId, demo: q.demo, seed: q.seed, prompt: q.prompt || "", pick: q.pick, faceRef: q.faceRef, t2v: q.mode === "prompt" ? true : undefined });
@@ -791,41 +794,60 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
                 <img src={attireSrc} alt="" style={{ width: 96, borderRadius: 8 }} />
                 <div style={{ flex: 1 }}>
                   <h2 style={{ margin: 0 }}>Edit this woman</h2>
-                  <p className="note" style={{ margin: "4px 0 8px" }}>{attireUpload ? "Your uploaded photo: only her clothes are repainted; her face, hair and the background stay as they are. Undress options only work on a woman made here from a description." : "Her face, hair and the background stay exactly as they are; only her clothes and body are repainted."}</p>
+                  <p className="note" style={{ margin: "4px 0 8px" }}>
+                    {attireUpload
+                      ? "Your uploaded photo: only her clothes are repainted; her face, hair and the background stay as they are."
+                      : "Her face, hair and the background stay exactly as they are; only her clothes and body are repainted."}
+                  </p>
                   <div className="chips">
-                    {ATTIRE.map((a) => {
-                      // Uploads: undress options shown greyed out (the server refuses them for uploads anyway).
-                      const off = attireUpload && a.id !== "outfit";
-                      return <button key={a.id} type="button" disabled={off} title={off ? "Only for a woman made here from a description" : undefined} className={`preset${(attireUpload ? a.id === "outfit" : attireState === a.id) ? " is-on" : ""}`} style={{ padding: "6px 12px", ...(off ? { opacity: 0.35, cursor: "not-allowed" } : {}) }} onClick={() => setAttireState(a.id)}>{a.label}</button>;
-                    })}
+                    {ATTIRE.map((a) => (
+                      <button
+                        key={a.id}
+                        type="button"
+                        className={`preset${attireState === a.id ? " is-on" : ""}`}
+                        style={{ padding: "6px 12px" }}
+                        onClick={() => setAttireState(a.id)}
+                      >
+                        {a.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
                 <button type="button" className="link" onClick={() => { setAttireSrc(""); setAttireUpload(false); }}>Close</button>
               </div>
-              {attireUpload ? (
-                // Uploads: every body control shown greyed out and locked.
-                <>
-                {/* Unlocked for uploads: body type (clothed, used by the New outfit edit) (Derek 12-05). */}
+
+              <div style={{ marginTop: 10 }}>
                 <label className="body__f" style={{ display: "block", marginTop: 10, maxWidth: 240 }}>
                   <span>Body type</span>
-                  <select value={upBuild} onChange={(e) => setUpBuild(e.target.value)}>
-                    <option value="">Keep as in the photo</option>
-                    {(BODY_FIELDS.find((f) => f.id === "build")?.options || []).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  <select
+                    value={attireUpload ? upBuild : (body.build || "")}
+                    onChange={(e) => {
+                      if (attireUpload) setUpBuild(e.target.value);
+                      else setBody({ ...body, build: e.target.value });
+                    }}
+                  >
+                    <option value="">{attireUpload ? "Keep as in the photo" : "Any"}</option>
+                    {(BODY_FIELDS.find((f) => f.id === "build")?.options || []).map(([v, l]) => (
+                      <option key={v} value={v}>{l}</option>
+                    ))}
                   </select>
                 </label>
-                <fieldset disabled title="Only for a woman made here from a description" style={{ marginTop: 10, border: 0, padding: 0, opacity: 0.35, pointerEvents: "none" }}>
-                  {bodyGroup("Body")}
-                  {bodyGroup("Intimate")}
-                  {bodyGroup("Underwear")}
-                </fieldset>
-                </>
-              ) : <div style={{ marginTop: 10 }}>
+
                 {bodyGroup("Body")}
                 {(attireState === "naked" || attireState === "bottom" || attireState === "underwear") && bodyGroup("Intimate")}
                 {attireState !== "naked" && attireState !== "outfit" && bodyGroup("Underwear")}
-              </div>}
-              <button type="button" className="go" style={{ marginTop: 10 }} onClick={() => { if (attireUpload) changeAttire("outfit"); else changeAttire(attireState, attireSrc); window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" }); }}>
-                Generate: {ATTIRE.find((a) => a.id === (attireUpload ? "outfit" : attireState))?.label} · about $0.01
+              </div>
+
+              <button
+                type="button"
+                className="go"
+                style={{ marginTop: 10 }}
+                onClick={() => {
+                  changeAttire(attireState, attireSrc);
+                  window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+                }}
+              >
+                Generate: {ATTIRE.find((a) => a.id === attireState)?.label} · about $0.01
               </button>
             </div>
           )}
@@ -836,8 +858,8 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
           {removePhoto}
           {nsfw && isImage && file && (
             <p className="note" style={{ marginBottom: 6 }}>
-              <button type="button" className="link" title="Repaints only her clothes with a different outfit; her face and the background stay as they are" onClick={() => changeAttire("outfit")}>New outfit on this photo (keeps her face)</button>
-              {" "}· Shirt off, Underwear and Naked only work on a woman generated here from a description (leave this box empty).
+              <button type="button" className="link" title="Opens the Edit this woman panel so you can change clothes or body" onClick={() => { setAttireUpload(true); setAttireState("outfit"); setAttireSrc(preview); }}>Edit this photo</button>
+              {" "}· Opens the full attire panel (outfit, undress options and body controls are all available).
             </p>
           )}
           <p className="note">{isImage ? (file ? "Your prompt says what to change in this photo." : "No photo = a new image from your prompt alone.") : nsfw ? (file ? "The video starts from this image." : "No image = made from your prompt alone.") : file ? "The video starts from this photo, so your real print shows." : "No photo = the model invents the shirt from your words (your real logo won't appear)."}</p>

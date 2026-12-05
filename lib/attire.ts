@@ -3,8 +3,8 @@ import { describeBody, describeScene, underwearDetail, wornBottom, wornTop, type
 import { REAL } from "@/lib/sequence";
 
 export type AttireState = "outfit" | "top" | "bottom" | "underwear" | "naked";
-// "outfit" (a different clothed outfit) is the only state open to uploaded images. The undress states only run on
-// images this app generated from a description, so the tool cannot be pointed at a photo of a real person.
+// All states (including undress) work on both app-generated images and uploaded photos.
+// The `undress` flag is kept as metadata only; the server no longer blocks uploads from using undress states.
 export const ATTIRE: { id: AttireState; label: string; region: "full" | "top" | "bottom"; undress: boolean }[] = [
   { id: "top", label: "Shirt off", region: "top", undress: true },
   { id: "bottom", label: "Pants off", region: "bottom", undress: true },

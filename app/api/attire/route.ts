@@ -1,7 +1,5 @@
 // Attire change on a still image. The mask is made on this Mac (scripts/attiremask.swift), the repaint runs on RunPod.
-// Undress states only accept images this app generated from a description (an ".origin" marker written at that time),
-// including the last frame of a clip made from one (see /api/generate);
-// an uploaded image can only get a different clothed outfit.
+// Works for both app-generated images (with an ".origin" marker) and uploaded photos.
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -38,7 +36,7 @@ export async function POST(req: Request) {
   const src = /^\/api\/file\/([A-Za-z0-9-]{6,80}?)-(\d{1,2}|last|anchored)(-face)?\.png$/.exec(b.source || "");
   const up = /^data:image\/(jpeg|png|webp);base64,(.+)$/s.exec(b.imageData || "");
   const made = src ? await fs.stat(path.join(OUT_DIR, `${src[1]}.origin`)).then(() => true, () => false) : false;
-  if (st.undress && !made) return Response.json({ error: "Undress states only work on images generated in this app from a description. An uploaded image can get a new outfit." }, { status: 403 });
+  // Undress states are now allowed for both app-generated images and uploaded photos.
   if (!src && !up) return Response.json({ error: "No image" }, { status: 400 });
   if (up && up[2].length > 9_000_000) return Response.json({ error: "Image too large" }, { status: 413 });
 
