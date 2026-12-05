@@ -82,7 +82,7 @@ export async function POST(req: Request) {
     const image = src ? await data(inFile) : b.imageData!;
     // Repaint strength: default per state; the request may set 0.5-1 (used for tuning).
     const dIn = Number((b as { denoise?: unknown }).denoise);
-    const denoise = Number.isFinite(dIn) && dIn >= 0.5 && dIn <= 1 ? dIn : st.id === "outfit" ? 0.8 : 0.92;
+    const denoise = Number.isFinite(dIn) && dIn >= 0.5 && dIn <= 1 ? dIn : st.id === "outfit" ? 0.88 : 0.92;
     const input = b.engine === "wan" ? wanAttireWorkflow({ prompt: withTriggers(prompt.slice(0, 2600), loras), negative: `${NSFW_NEGATIVE}, ${bodyNegative(body)}`, seed, width, height, denoise, image, mask: await data(maskFile), loras })
       : zImageAttireWorkflow({ prompt: prompt.slice(0, 2600), seed, width, height, denoise, image, mask: await data(maskFile) });
     if (!runpodReady()) return Response.json({ demo: true, requestId: `demo-${Date.now()}`, seed, prompt });
