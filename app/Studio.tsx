@@ -15,7 +15,7 @@ type JobState = "uploading" | "queued" | "running" | "done" | "failed";
 type Job = {
   id: string;
   presetName: string;
-  prompt: stringxx;
+  prompt: string;
   model: string;
   resolution: Resolution;
   aspect: Aspect;
