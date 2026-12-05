@@ -14,6 +14,7 @@ export const ATTIRE: { id: AttireState; label: string; region: "full" | "top" | 
 ];
 const noArt = (x: string) => x.replace(/^(a|an) /, "");
 
+
 export function attirePrompt(state: AttireState, b: Body, outfitText = ""): { prompt: string; loras: { id: string; strength: number }[] } {
   const bra = noArt(wornTop(b)), panties = noArt(wornBottom(b));
   const chest = state === "naked" || ((state === "top" || state === "underwear") && !bra);
