@@ -254,7 +254,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
   const dressedStill = nsfw && isImage && !file;
   const bodyText = nsfw ? describeBody(body, wearNow || dressedStill ? { top: false, bottom: false } : undefined, dressedStill ? { chest: false, intimate: false } : visNow) : "";
   const dressText = !dressedStill ? "" : [
-    /\b(wearing|dressed|in a |in an |outfit|shirt|dress|jeans|top)\b/i.test(extra) ? "" : `She is fully dressed in her ${outfit.top || "t-shirt"}${outfit.top === "dress" ? "" : ` and ${outfit.bottoms || "jeans"}`}, normal everyday clothes covering her body.`,
+    /\b(wearing|dressed in|outfit|shirt|t-shirt|dress|jeans|top|hoodie|sweater|skirt|shorts|leggings|jacket|bikini)\b/i.test(extra) ? "" : `She is fully dressed in her ${outfit.top || "t-shirt"}${outfit.top === "dress" ? "" : ` and ${outfit.bottoms || "jeans"}`}, normal everyday clothes covering her body.`,
     "Full body photo from head to knees, she stands facing the camera.",
   ].filter(Boolean).join(" ");
   const sceneText = nsfw ? describeScene(body, !!file) : "";
@@ -278,7 +278,7 @@ export default function Studio({ demo: falDemo, nsfwReady, loras = [], presets =
     const r = await fetch("/api/image", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ backend: base.backend, model: base.model, prompt: base.prompt, aspect: base.aspect, count: base.count, strength: base.strength, imageUrl: base.t2v ? "" : base.imageUrl, imageData, loras: base.loras, negative: dressedStill ? "nude, naked, topless, bare breasts, nipples, exposed body, underwear only, lingerie" : undefined }),
+      body: JSON.stringify({ backend: base.backend, model: base.model, prompt: base.prompt, aspect: base.aspect, count: base.count, strength: base.strength, imageUrl: base.t2v ? "" : base.imageUrl, imageData, loras: dressedStill ? [] : base.loras, negative: dressedStill ? "nude, naked, topless, bare breasts, nipples, exposed body, underwear only, lingerie" : undefined }),
     });
     const q = await r.json();
     if (!r.ok) patch(id, { state: "failed", error: q.error + (q.detail ? `: ${JSON.stringify(q.detail).slice(0, 240)}` : "") });
